@@ -1,4 +1,4 @@
-# CAGOULE v3.1.0 — Architecture
+# CAGOULE v3.2.0 — Architecture
 
 ## Data-Flow Diagram
 
@@ -249,6 +249,41 @@ real vulnerability in this codebase's history (the scalar-path two-time-pad).
 - **Key property**: `decrypt_cost ≈ encrypt_cost` (ratio ≈ 1.0×)
 - **v1.x ratio was 7.8×** — the Feistel design eliminated the asymmetry
 
+### 5b. Single-Round Finding (v3.2.0, roadmap Item 1) — why VERSION 0x03 is retired
+
+The per-block algebraic pipeline — Z-domain mask → Vandermonde matrix
+multiply → Feistel S-box → round-key add — runs **once** per block. There
+is no internal iteration of this sequence the way AES iterates its round
+function 10-14 times; "2-round Feistel" above describes the S-box's own
+internal structure (two Feistel rounds *inside* the single S-box call),
+not the number of times the outer pipeline repeats, which is one.
+
+This matters because the round function `f(x,rk) = x·rk mod P32_PRIME`
+above is, provably, a group homomorphism under multiplicative
+difference — `f(c·x,rk) = c·f(x,rk)` with probability exactly 1 for any
+nonzero `c` — and a single round provides no opportunity for that
+structure to be diffused away by subsequent rounds the way a multi-round
+cipher would. Combined with `NUM_ROUND_KEYS = 64` giving a round-key
+reuse period of 64 blocks under CTR mode's known-counter setting, an
+internal attempt (roadmap Item 1, v3.2.0) to establish an IND-CPA
+security argument for this construction standing alone — i.e., without
+the outer ChaCha20-Poly1305 wrapping — concluded it does not converge.
+Full analysis: `docs/item1_indcpa_proof_attempt_v1.md` (proof-attempt
+skeleton) and `docs/item1b_security_margin.md` (differential/Gröbner-basis
+scoping, including the empirical confirmation of the homomorphism claim
+against the compiled S-box).
+
+**Consequence:** VERSION 0x03 (the algebraic layer without ChaCha20,
+introduced v3.1.0) is retired as of v3.2.0. The diagrams and pipeline
+descriptions elsewhere in this document describing the algebraic layer's
+internal structure remain accurate as a description of what the code
+does — this section documents what that structure is *not* sufficient
+for on its own, not a correction to how the pipeline itself works. A
+from-scratch multi-round redesign (HADES, targeted v4.0) is the roadmap
+path if a standalone algebraic mode is wanted in the future; §6
+("Dual-Path Architecture") and the wire-format section below still
+describe the single-round construction as it exists today.
+
 ### 6. Dual-Path Architecture
 
 | Layer | C Backend | Python Fallback |
@@ -306,7 +341,7 @@ OVERHEAD = 65 bytes (49 header + 16 tag)
 CTR (v0x02): |CT| == |plaintext| (no padding)
 CBC (v0x01): |CT| is padded to 16-byte boundary (PKCS7)
 
-VERSION = 0x03 (CTR, experimental, v3.1.0 — no ChaCha20 layer):
+VERSION = 0x03 (CTR, RETIRED v3.2.0 — was: no ChaCha20 layer, v3.1.0):
 Offset  Size  Field
 ─────────────────────
   0      4     MAGIC    = b'CGL1'
@@ -314,11 +349,16 @@ Offset  Size  Field
   5     32     SALT
  37     CT     CIPHERTEXT + TAG (Poly1305 tag = last 16 bytes, no NONCE field)
 ─────────────────────
-OVERHEAD = 53 bytes (37 header + 16 tag) — 12 bytes smaller than v0x02
-           because there is no ChaCha20 nonce. AAD = MAGIC|VERSION|SALT.
-Requires allow_experimental=True AND CAGOULE_EXPERIMENTAL_NO_AEAD=1 — see
-SECURITY.md §5.7 for why this is opt-in only (no IND-CPA proof for the
-algebraic layer standing alone).
+OVERHEAD = 53 bytes (37 header + 16 tag) — layout retained here only
+           because it's still structurally parseable (the retirement's
+           own regression tests construct 0x03-shaped headers to confirm
+           they're rejected). encrypt_ctr_raw()/decrypt_ctr_raw() and the
+           C RAW handle API refuse unconditionally as of v3.2.0 — no
+           combination of allow_experimental and
+           CAGOULE_EXPERIMENTAL_NO_AEAD produces this format anymore. See
+           §5b above and SECURITY.md §6.6 for why (no IND-CPA proof was
+           achievable for the algebraic layer standing alone — the
+           attempt concluded, it didn't just remain undone).
 ```
 
 ---
@@ -390,6 +430,7 @@ make sysinfo      → Compiler/flags/features summary
 
 | Version | Date | Key Features |
 |---------|------|-------------|
+| v3.2.0 | unreleased | VERSION 0x03 retired — roadmap Item 1's IND-CPA proof attempt for the algebraic layer standing alone did not converge (single-round construction, homomorphic S-box round function under multiplicative difference — see §5b above, `docs/item1_indcpa_proof_attempt_v1.md`, `docs/item1b_security_margin.md`). No opt-in path remains. ~30 existing v0x03 tests rewritten in place as retirement-regression tests rather than deleted. |
 | v3.1.0 | 2026-07-16 | Unified C API (`cagoule_api.c`), streaming API with per-chunk MAC, ARM NEON backend, experimental v0x03 mode. Post-release audit pass (this document's current state): AVX2 lazy-reduction fix (50.5 MB/s production), 14 security findings fixed, `_find_lib()` hardened, C test suite grown to 16 binaries |
 | v3.0.1 | 2026-07-13 | Security patch — CTR IV bound to per-message nonce (fixes `CAGOULE-2026-001`), Python S-box keyed (bit-exact Feistel port), `CagouleParams.__reduce__` blocks pickle exposure of `k_master` |
 | v3.0.0 | 2026-05-28 | CTR mode, 4-block SIMD pipeline, CGL1 v0x02, 19.7 MB/s, encrypt/decrypt dispatch |

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name        = "cagoule"
-version     = "3.0.1"
+version     = "3.2.0"
 description = "Cryptographie Algébrique Géométrique par Ondes et Logique Entrelacée"
 readme      = "README.md"
 license     = { text = "MIT" }
