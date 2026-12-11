@@ -121,26 +121,124 @@ src/cagoule_cipher.o: src/cagoule_cipher.c
 
 .PHONY: all tests test-avx2 test-scalar test-ctr test-format test-ct profile \
         bench clean install check-openssl debug valgrind help sysinfo \
-        fuzz fuzz-long release benchmark dist
+        fuzz fuzz-long release benchmark dist cagoule cagoule-static wasm
 
 all: $(LIB)
 	@echo "  AVX2 : $(AVX2_STATUS)"
 
 $(LIB): $(OBJS)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
-	@echo "✓ $(LIB) compilé (CAGOULE v3.1.0)"
+	@echo "✓ $(LIB) compilé (CAGOULE v3.2.0)"
 
 %.o: %.c
 	$(CC) $(CFLAGS) -MMD -c $< -o $@
 
 -include $(DEPS)
 
+# ── CLI binary (roadmap Item 7) ─────────────────────────────────────────
+# `cagoule`        : dynamic, links against libcagoule.so built above.
+#                    Uses $$ORIGIN (not the bare "." used by the test_*
+#                    rules above) so the binary works when invoked from
+#                    any CWD, not just cagoule/c/ -- see CHANGELOG.md's
+#                    v3.2.0 Item 0b entry for what goes wrong with plain
+#                    "-Wl,-rpath,." once a binary is meant to be
+#                    installed/moved rather than run in place.
+# `cagoule-static`  : statically linked against libcagoule (compiled
+#                    directly from $(OBJS), not through the .so) plus
+#                    static libcrypto/libargon2 -- true single-file
+#                    binary, no runtime library dependency at all. This
+#                    is what unblocks Item 8's <10MB Docker target: a
+#                    FROM scratch or minimal-alpine image can COPY this
+#                    one file and nothing else. Confirmed buildable on
+#                    this host (Ubuntu, libssl-dev/libargon2-dev static
+#                    archives present) -- NOT yet confirmed on an
+#                    Alpine/musl host, which is what Item 8 actually
+#                    ships from; verify there before trusting this target
+#                    unconditionally on that platform.
+cagoule: cli/cagoule_cli.c $(LIB) include/cagoule_api.h include/cagoule_stream.h
+	$(CC) $(CFLAGS) $< -L. -lcagoule -Wl,-rpath,'$$ORIGIN' -o $@ $(LDLIBS)
+	@echo "✓ cagoule (dynamic) compilé"
+
+cagoule-static: cli/cagoule_cli.c $(OBJS) include/cagoule_api.h include/cagoule_stream.h
+	$(CC) $(CFLAGS) -static $< $(OBJS) -o $@ $(LDLIBS)
+	@echo "✓ cagoule-static compilé"
+	@ls -la $@
+	@file $@ 2>/dev/null || true
+
+# ── WASM build (roadmap: WASM v3.2.0 integration) ───────────────────────
+# Real algebraic CTR layer, no ChaCha20-Poly1305, no CGL1 framing --
+# structurally the same shape as the now-retired VERSION 0x03 (see
+# SECURITY.md §6.6). Benchmarking/portability demo, not a production
+# encryption path -- html/index.html says so explicitly.
+#
+# Deliberately excludes *_avx2.c and cagoule_matrix_neon.c: wasm32 has no
+# AVX2/NEON. cagoule_cipher.c and cagoule_ctr.c themselves are still
+# compiled (they guard their own AVX2 code paths with
+# `#if defined(__AVX2__)`, verified during integration -- that macro is
+# never defined for this target, see EMCC_CFLAGS below, so those blocks
+# are skipped automatically without needing separate wasm-specific
+# variants of those two files).
+#
+# cagoule_omega.c is replaced by wasm/../src/cagoule_omega_wasm.c (same
+# algorithm, portable HKDF instead of OpenSSL -- OpenSSL has no
+# Emscripten port). Never list both in the same build; they define the
+# same symbols and would collide at link time.
+#
+# cagoule_kdf.c and cagoule_params.c are deliberately EXCLUDED, not just
+# made portable -- found during a real emcc compile failure (not the
+# native-only checks done earlier) that they were included here by
+# mistake, carried over from test_wasm_cross_validation's build rule
+# (which genuinely needs cagoule_params_derive() for its "real native
+# reference" side of the KAT -- see that rule below). The actual WASM
+# product (wasm/cagoule_wasm.c) never calls into either file -- it does
+# its own self-contained derivation via cagoule_hkdf_portable.c for
+# everything. cagoule_kdf.c pulls in <openssl/hmac.h>/<argon2.h>
+# unconditionally (no __EMSCRIPTEN__ guard, unlike cagoule_omega_wasm.c),
+# neither of which has a wasm32 build here; cagoule_params.c pulls in
+# <openssl/crypto.h> the same way. Since nothing needs either file for
+# the real product, removing them is correct, not just "fixing their
+# includes to compile" -- verified via grep that no symbol from either
+# file is referenced anywhere in this list.
+SRCS_WASM = src/cagoule_math.c \
+            src/cagoule_matrix.c \
+            src/cagoule_sbox.c \
+            src/cagoule_cipher.c \
+            src/cagoule_ctr.c \
+            src/cagoule_omega_wasm.c \
+            src/cagoule_hkdf_portable.c \
+            wasm/cagoule_wasm.c
+
+# No -D__AVX2__, no -mavx2: wasm32 has neither AVX2 nor SSE-family SIMD
+# in the x86 sense (it has its own, unrelated wasm SIMD128 proposal,
+# which this build does not use). -O3 and standard Emscripten flags;
+# EXPORTED_FUNCTIONS lists what JS can call, ALLOW_MEMORY_GROWTH since a
+# 1MB benchmark payload plus working buffers can exceed the default heap.
+EMCC = emcc
+EMCC_CFLAGS = -O3 -std=c99 -Iinclude -Iwasm -D_POSIX_C_SOURCE=200809L \
+              -s WASM=1 \
+              -s ALLOW_MEMORY_GROWTH=1 \
+              -s EXPORTED_FUNCTIONS='["_cagoule_wasm_encrypt","_cagoule_wasm_bench_1mb","_cagoule_wasm_version","_malloc","_free"]' \
+              -s EXPORTED_RUNTIME_METHODS='["cwrap","ccall","HEAPU8"]' \
+              -s MODULARIZE=1 \
+              -s EXPORT_NAME='CagouleWasm'
+
+wasm: $(SRCS_WASM)
+	@command -v $(EMCC) >/dev/null 2>&1 || { \
+		echo "✗ emcc not found -- install the Emscripten SDK (emsdk) and"; \
+		echo "  source its environment script before running 'make wasm'."; \
+		echo "  https://emscripten.org/docs/getting_started/downloads.html"; \
+		exit 1; \
+	}
+	@mkdir -p wasm/dist
+	$(EMCC) $(EMCC_CFLAGS) $(SRCS_WASM) -o wasm/dist/cagoule.js
+	@echo "✓ wasm compilé -> wasm/dist/cagoule.js + wasm/dist/cagoule.wasm"
+
 tests: $(LIB) test_math test_matrix test_sbox test_cipher test_omega test_ctr test_format \
              test_math_avx2 test_matrix_avx2 test_sbox_avx2 test_cipher_pipeline4 test_mersenne \
-             test_api_raw test_params_kat test_stream test_error_paths
+             test_api_raw test_params_kat test_stream test_error_paths test_wasm_cross_validation
 	@echo ""
 	@echo "══════════════════════════════════════════════════════"
-	@echo "  Exécution des tests CAGOULE v3.1.0 (scalaires + AVX2 + CTR)"
+	@echo "  Exécution des tests CAGOULE v3.2.0 (scalaires + AVX2 + CTR)"
 	@echo "══════════════════════════════════════════════════════"
 	@status=0; \
 	./test_mersenne        && echo "✓ test_mersenne        OK" || { echo "✗ test_mersenne        FAIL"; status=1; }; \
@@ -159,8 +257,9 @@ tests: $(LIB) test_math test_matrix test_sbox test_cipher test_omega test_ctr te
 	./test_matrix_avx2     && echo "✓ test_matrix_avx2     OK" || { echo "✗ test_matrix_avx2     FAIL"; status=1; }; \
 	./test_sbox_avx2       && echo "✓ test_sbox_avx2       OK" || { echo "✗ test_sbox_avx2       FAIL"; status=1; }; \
 	./test_cipher_pipeline4 && echo "✓ test_cipher_pipeline4 OK" || { echo "✗ test_cipher_pipeline4 FAIL"; status=1; }; \
+	./test_wasm_cross_validation && echo "✓ test_wasm_cross_validation OK" || { echo "✗ test_wasm_cross_validation FAIL"; status=1; }; \
 	echo "══════════════════════════════════════════════════════"; \
-	[ $$status -eq 0 ] && echo "  ✅ Tous les tests passent (v3.1.0)" || echo "  ❌ Certains tests ont échoué"; \
+	[ $$status -eq 0 ] && echo "  ✅ Tous les tests passent (v3.2.0)" || echo "  ❌ Certains tests ont échoué"; \
 	echo "══════════════════════════════════════════════════════"; \
 	exit $$status
 
@@ -176,7 +275,7 @@ test-scalar: $(LIB) test_matrix_avx2 test_sbox_avx2
 
 test-ctr: $(LIB) test_ctr test_format test_api_raw
 	./test_ctr && ./test_format && ./test_api_raw
-	@echo "✓ Tests CTR + format OK (v3.1.0)"
+	@echo "✓ Tests CTR + format OK (v3.2.0)"
 
 test-format: $(LIB) test_format
 	./test_format && echo "✓ test_format OK"
@@ -205,6 +304,43 @@ test_params_kat: tests/test_params_kat.c $(LIB) include/cagoule_params.h
 
 test_stream: tests/test_stream.c $(LIB) include/cagoule_stream.h
 	$(CC) $(CFLAGS) $< -L. -lcagoule -Wl,-rpath,. -o $@ $(LDLIBS)
+
+# ── WASM cross-validation KAT ────────────────────────────────────────
+# Cannot link against $(LIB): libcagoule.so already contains
+# cagoule_omega.c's cagoule_omega_generate_round_keys() symbol, and
+# src/cagoule_omega_wasm.c defines the SAME symbol name (deliberately --
+# it's the wasm32-portable variant of the identical algorithm, see that
+# file's header). Linking both into one binary is a duplicate-symbol
+# error. This test instead compiles its own private object files
+# (native cipher sources + the WASM-specific sources) directly, entirely
+# independent of $(LIB) and its normal test_* pattern above.
+# NOTE: uses a dedicated flag set, NOT $(CFLAGS) -- $(CFLAGS) includes
+# -march=native, which on an AVX2-capable host implicitly defines
+# __AVX2__, activating cagoule_cipher.c's/cagoule_ctr.c's AVX2 code
+# paths (they call cagoule_matrix_mul_avx2() etc.). Those symbols live
+# in cagoule_matrix_avx2.c/cagoule_sbox_avx2.c, which this rule does not
+# compile -- that first attempt failed with undefined-reference link
+# errors during integration. Fixed by using a plain flag set without
+# -march=native, matching how this rule was originally verified working
+# by hand before being wired into the Makefile. Correctness here doesn't
+# depend on which backend executes -- only on which values come out --
+# so running the native reference side in scalar mode for this
+# comparison is fine, not a compromise.
+test_wasm_cross_validation: tests/test_wasm_cross_validation.c \
+                            src/cagoule_math.c src/cagoule_matrix.c src/cagoule_sbox.c \
+                            src/cagoule_cipher.c src/cagoule_ctr.c \
+                            src/cagoule_omega_wasm.c src/cagoule_hkdf_portable.c \
+                            src/cagoule_kdf.c src/cagoule_params.c \
+                            wasm/cagoule_wasm.c \
+                            include/cagoule_params.h include/cagoule_hkdf_portable.h
+	$(CC) -O2 -std=c99 -Wall -Wextra -D_POSIX_C_SOURCE=200809L -Iinclude -Iwasm \
+	    tests/test_wasm_cross_validation.c \
+	    src/cagoule_math.c src/cagoule_matrix.c src/cagoule_sbox.c \
+	    src/cagoule_cipher.c src/cagoule_ctr.c \
+	    src/cagoule_omega_wasm.c src/cagoule_hkdf_portable.c \
+	    src/cagoule_kdf.c src/cagoule_params.c \
+	    wasm/cagoule_wasm.c \
+	    -o $@ $(LDLIBS)
 
 test_error_paths: tests/test_error_paths.c $(LIB) include/cagoule_api.h include/cagoule_ctr.h include/cagoule_cipher.h
 	$(CC) $(CFLAGS) $< -L. -lcagoule -Wl,-rpath,. -o $@ $(LDLIBS)
@@ -274,7 +410,7 @@ profile:
 bench: $(LIB) test_math test_matrix test_sbox test_omega test_ctr \
              test_matrix_avx2 test_sbox_avx2
 	@echo "══════════════════════════════════════════════════════"
-	@echo "  Benchmarks CAGOULE v3.1.0 (scalaires + AVX2 + CTR)"
+	@echo "  Benchmarks CAGOULE v3.2.0 (scalaires + AVX2 + CTR)"
 	@echo "══════════════════════════════════════════════════════"
 	@./test_math && ./test_matrix && ./test_sbox && ./test_omega && ./test_ctr
 	@./test_matrix_avx2 && ./test_sbox_avx2
@@ -508,13 +644,13 @@ fuzz-long: fuzz_cipher
 # ── Aide ─────────────────────────────────────────────────────────────────
 help:
 	@echo "══════════════════════════════════════════════════════"
-	@echo "  CAGOULE v3.1.0 — Cibles disponibles"
+	@echo "  CAGOULE v3.2.0 — Cibles disponibles"
 	@echo "══════════════════════════════════════════════════════"
 	@echo "  make              → compile libcagoule.so"
 	@echo "  make tests        → tous les tests C (16 binaires)"
 	@echo "  make test-avx2    → tests AVX2 (Mersenne + matrice + S-box)"
 	@echo "  make test-scalar  → force fallback scalaire"
-	@echo "  make test-ctr     → tests CTR + format + api_raw (v3.1.0)"
+	@echo "  make test-ctr     → tests CTR + format + api_raw (v3.2.0)"
 	@echo "  make test-ct      → test constant-time (dudect)"
 	@echo "  make profile      → build profiling isolé (PROFILE_CTR), clean avant/après"
 	@echo "  make bench        → benchmarks de performance (inclut CTR)"
