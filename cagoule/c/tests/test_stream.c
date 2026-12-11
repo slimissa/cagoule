@@ -439,7 +439,7 @@ static void test_edge_case_chunk_sizes(void) {
 }
 
 int main(void) {
-    puts("=== test_stream CAGOULE v3.1.0 ===");
+    puts("=== test_stream CAGOULE v3.2.0 ===");
     test_init_free();
     test_roundtrip_single_chunk();
     test_roundtrip_multi_chunk();

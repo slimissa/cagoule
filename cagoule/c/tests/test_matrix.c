@@ -229,7 +229,7 @@ static void test_invalid_params(void) {
 /* ── Main ─────────────────────────────────────────────────────────── */
 int main(void) {
     printf("══════════════════════════════════════════\n");
-    printf("  CAGOULE v3.1.0 — test_matrix.c\n");
+    printf("  CAGOULE v3.2.0 — test_matrix.c\n");
     printf("══════════════════════════════════════════\n");
 
     printf("\n[Roundtrip P × P^-1 = I]\n");

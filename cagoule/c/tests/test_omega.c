@@ -565,7 +565,7 @@ static void test_thread_safety(void)
 int main(void)
 {
     printf("════════════════════════════════════════════════════════\n");
-    printf("  test_omega — CAGOULE v3.1.0\n");
+    printf("  test_omega — CAGOULE v3.2.0\n");
     printf("════════════════════════════════════════════════════════\n");
 
     test_zeta();

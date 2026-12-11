@@ -1,0 +1,30 @@
+# Item 9 -- verified against the real Item 7 CLI's --help output. See
+# github-actions.yml for the full note (flag names confirmed correct,
+# install method corrected from an initial wrong `pip install` assumption
+# to a direct binary download). Deliberately does not demonstrate the
+# insecure --password flag.
+
+encrypt-artifact:
+  stage: package
+  image: alpine:3.20
+  script:
+    # cagoule is a standalone static C binary (Item 7), not a Python
+    # package -- `pip install cagoule` would not provide this command.
+    - wget -O /usr/local/bin/cagoule https://github.com/ORG/cagoule/releases/latest/download/cagoule-static
+    - chmod +x /usr/local/bin/cagoule
+    # GitLab CI masks variables marked "Masked" in project settings, but
+    # masking only covers CI job logs -- it does not prevent the value
+    # from appearing in `ps aux` on the runner for the process's
+    # lifetime if passed as a CLI argument. --password-stdin avoids that
+    # exposure window entirely; a --password flag would not.
+    - echo -n "$CAGOULE_ARTIFACT_PASSWORD" | cagoule encrypt
+        --password-stdin
+        --input dist/release.tar.gz
+        --output dist/release.tar.gz.cagoule
+  artifacts:
+    paths:
+      - dist/release.tar.gz.cagoule
+  rules:
+    - if: $CI_COMMIT_TAG
+  variables:
+    CAGOULE_ARTIFACT_PASSWORD: $CAGOULE_ARTIFACT_PASSWORD  # set as a masked CI/CD variable in project settings, not committed here

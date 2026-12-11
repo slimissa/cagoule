@@ -1,4 +1,4 @@
-# Security Policy — CAGOULE v3.1.0
+# Security Policy — CAGOULE v3.2.0
 
 ## Security Advisory — v3.1.0 Patch
 
@@ -30,8 +30,9 @@ universal MAC forgery. Reachable via the documented public API
 in Python; any two calls to `cagoule_encrypt_with_handle_raw()` on the same
 handle in C). Fixed in both languages by binding `poly_key` derivation to the
 per-message salt (32 bytes, fresh per call), mirroring the same fix already
-applied to the CTR IV for CAGOULE-2026-001. VERSION 0x03 remains
-experimental/research-only regardless of this fix — see section 5.7.
+applied to the CTR IV for CAGOULE-2026-001. VERSION 0x03 remained
+experimental/research-only regardless of this fix, and was later
+retired outright in v3.2.0 — see section 6.6.
 
 Upgrade immediately if you have used `encrypt_ctr_raw()` or the C RAW handle
 API with a shared `params`/`handle` object. Ciphertexts produced this way
@@ -120,7 +121,7 @@ CAGOULE's security rests on the following assumptions, all of which must hold fo
 
 2. **Attacker has no access to key material in memory**: CAGOULE does not defend against an attacker who can read process memory at encryption time.
 
-3. **Attacker cannot observe timing below the granularity of a Python function call**: the C-layer arithmetic is constant-time (see section 7), but the Python wrapper is not.
+3. **Attacker cannot observe timing below the granularity of a Python function call**: the C-layer arithmetic is *intended* to be constant-time by design (branchless, no data-dependent memory access — see section 7), but as of v3.2.0 this has been tested (roadmap Item 6), not merely designed-for — see §7.1b for what the testing actually found and its limits. The Python wrapper is not constant-time regardless.
 
 4. **The underlying standardized primitives are secure**: if ChaCha20-Poly1305, Argon2id, or HKDF-SHA256 are broken, CAGOULE provides no additional protection.
 
@@ -166,9 +167,39 @@ A classical differential cryptanalysis approach requires building the Difference
 - **Mersenne prime pool** (v2.5.x): the attacker cannot know which of the 8 primes is in use without the password. Precomputing DDTs for all 8 fields simultaneously multiplies the attacker's work by 8.
 - **Z-Domain Shifting** (v2.5.x): `z_offset[16]` is derived from `k_master` and applied as byte-level whitening before the algebraic layer. Even with the correct field, the attacker does not know the starting point of the algebraic transformation. This is functionally equivalent to DES-X key whitening.
 
+These two mechanisms raise the cost of attacking the algebraic layer, but
+neither substitutes for the ChaCha20-Poly1305 wrapping (§4.1) — §6.6
+documents why the algebraic layer standing alone (formerly VERSION 0x03,
+retired in v3.2.0) could not be given an independent security argument
+despite these mitigations. Read this section as "defense in depth for the
+wrapped construction," not as a standalone guarantee.
+
 ### 4.3 Ciphertext forgery
 
 The Poly1305 authentication tag prevents any attacker from producing a valid ciphertext for a message they did not encrypt. Any bitflip in the ciphertext or header produces a tag mismatch. CAGOULE rejects forged ciphertexts before decrypting, so no plaintext oracle is available.
+
+### 4.3b Constant-time tag comparison (roadmap Item 4b — audited, v3.2.0)
+
+Every MAC/tag comparison in this codebase was grepped and verified against
+actual source, not inferred from documentation. Findings:
+
+- **C layer** — both real tag comparisons use `CRYPTO_memcmp`, OpenSSL's
+  constant-time comparison: `cagoule_api.c:569` (`cagoule_encrypt_v3`/
+  `decrypt_v3` mono-message path) and `cagoule_stream.c:398` (streaming
+  per-chunk tag verification). Three remaining `memcmp()` calls in
+  `cagoule_api.c` compare against `MAGIC_BYTES` — a public format
+  identifier, not secret material, so a timing side-channel on that
+  comparison leaks nothing an attacker doesn't already know.
+- **Python layer** — no `==` comparison on tag/MAC values exists anywhere
+  in the codebase. Outer AEAD verification is delegated entirely to
+  `cryptography`'s `ChaCha20Poly1305.decrypt()` (`cipher.py`,
+  `cipher_ctr.py`), which is constant-time internally; CAGOULE never
+  re-implements tag comparison at the Python level.
+
+**No code change was needed.** This audit found the codebase already
+compliant with the roadmap's stated goal (`CRYPTO_memcmp` in C,
+`secrets.compare_digest()` or equivalent in Python) — closing the item as
+"verified clean," not "fixed."
 
 ### 4.4 Replay attacks at the application level
 
@@ -219,7 +250,7 @@ If the attacker controls the machine running CAGOULE (keylogger, memory dump, pr
 
 ### 5.2 Side-channel attacks via Python layer
 
-The Python wrapper (`cipher.py`, `decipher.py`, `cipher_ctr.py`, `decipher_ctr.py`, `params.py`) is **not constant-time**. Python object construction, ctypes dispatch, and AEAD operations have data-dependent timing at the microsecond scale. An attacker capable of sub-millisecond timing measurements on the Python API may extract information. The C algebraic layer is constant-time (see section 7), but this protection does not extend to the full API.
+The Python wrapper (`cipher.py`, `decipher.py`, `cipher_ctr.py`, `decipher_ctr.py`, `params.py`) is **not constant-time**. Python object construction, ctypes dispatch, and AEAD operations have data-dependent timing at the microsecond scale. An attacker capable of sub-millisecond timing measurements on the Python API may extract information. The C algebraic layer is designed to be branchless and free of data-dependent memory access, and dudect testing (§7.1b, roadmap Item 6) found no reproducible leak in the operation that actually matters for real usage (full CTR keystream generation) — but this protection has not been confirmed on properly controlled hardware, and does not extend to the full API regardless.
 
 ### 5.3 Key management
 
@@ -235,7 +266,7 @@ Key management is entirely the application's responsibility.
 
 CGL1 format reveals:
 - The ciphertext **length** (and therefore approximate plaintext length; for CTR v0x02/RAW v0x03: exact plaintext length since there is no padding)
-- The **version byte** (`0x01` CBC, `0x02` CTR/AEAD, `0x03` CTR/RAW — experimental)
+- The **version byte** (`0x01` CBC, `0x02` CTR/AEAD — default and, as of v3.2.0, the only supported CTR mode; `0x03` CTR/RAW is retired, see §6.6, and rejected on sight rather than processed)
 - The **magic** (`CGL1`)
 - That the data was encrypted with CAGOULE
 - **Whether multiple ciphertexts share a key — but this differs by API, see 5.5.**
@@ -287,7 +318,17 @@ Re-encrypting data with the same password re-derives the same `k_master`, Mersen
 
 ### 5.7 Formal cryptanalysis
 
-The CAGOULE algebraic layer (Vandermonde diffusion, Feistel S-box, ζ(2n) round keys) has **not undergone formal peer review or public cryptanalysis**. No proof of security beyond the informal design arguments in ARCHITECTURE.md exists. Users requiring provably secure constructions should use AES-GCM or XChaCha20-Poly1305.
+The CAGOULE algebraic layer (Vandermonde diffusion, Feistel S-box, ζ(2n)
+round keys) has **not undergone formal peer review or public
+cryptanalysis**, and — as of v3.2.0 — an internal attempt to establish
+even an IND-CPA reduction proof for the layer standing alone concluded it
+does not converge; see §6.6 for the outcome and pointers to the full
+analysis. No proof of security beyond the informal design arguments in
+ARCHITECTURE.md exists for the layer standing alone. Users requiring
+provably secure constructions should use AES-GCM or XChaCha20-Poly1305 —
+or CAGOULE's own default VERSION 0x02, which wraps this algebraic layer
+in ChaCha20-Poly1305 and inherits that AEAD's security regardless of the
+algebraic layer's own status.
 
 ---
 
@@ -374,12 +415,22 @@ implementation work, not just exercised by the existing test suite:
   (Barrett, test-only) case — no new code path was written for a case that
   isn't exercised by production keys.
 
-### 6.1b Python end-to-end throughput and the stale-library incident
+### 6.1b Python end-to-end throughput and the stale-library incident (v3.1.0 — historical; see roadmap Item 0 for the v3.2.0 fix)
 
 Python's end-to-end CTR throughput (`cipher_ctr.py::encrypt_ctr`, full
 pipeline including KDF-excluded per-message cost) measures **26–32 MB/s**
 in this pass — a wide-looking range that is fully explained by the same
 single-vCPU VM variance documented in §6.1, not by anything Python-specific.
+
+**v3.2.0 update:** roadmap Item 0's profiling found and fixed a real
+contributor to this gap, distinct from the stale-library issue below —
+`c_uint8_to_bytes()` in `_binding.py` accounted for 58% of total
+`encrypt_ctr()` wall time due to a ctypes array-slicing pitfall (`arr[:n]`
+builds a Python list element-by-element instead of doing a bulk memcpy).
+Fixed via `ctypes.string_at()`. Sandbox-measured before/after: 18.13 →
+41.52 MB/s, same environment. See CHANGELOG.md's v3.2.0 entry for the full
+writeup; a pinned-hardware re-measurement (Item 0b) is still needed before
+citing an absolute figure in the ePrint paper.
 
 This range was reached only after finding and fixing a real, separate bug:
 `_binding.py::_find_lib()` checked a copy of `libcagoule.so` sitting
@@ -431,9 +482,36 @@ The AVX2 backend (`mulmod_mersenne64x4`, `cagoule_matrix_avx2`, `cagoule_sbox_av
 
 **Resolved**: Since the malloc was eliminated in v2.5.4, this failure mode no longer exists.
 
-### 6.6 2-round Feistel algebraic degree
+### 6.6 2-round Feistel algebraic degree — RESOLVED (v3.2.0, VERSION 0x03 retired)
 
-The S-box uses a 2-round Feistel network with degree-1 round functions. The overall algebraic degree is limited. A 3-round variant is under consideration for future releases to increase the security margin.
+**Formerly:** "The S-box uses a 2-round Feistel network with degree-1
+round functions. The overall algebraic degree is limited. A 3-round
+variant is under consideration for future releases to increase the
+security margin." That framing understated the finding and is superseded
+below.
+
+**v3.2.0 update:** roadmap Item 1 attempted to convert "algebraic degree
+is limited" into an actual IND-CPA security argument for the algebraic
+layer standing alone (VERSION 0x03, no ChaCha20-Poly1305). It did not
+converge — full analysis in `docs/item1_indcpa_proof_attempt_v1.md` and
+`docs/item1b_security_margin.md`. The precise finding, confirmed both
+analytically and empirically against the compiled S-box in this session:
+the round function `f(x,rk) = x·rk mod P32_PRIME` is a group homomorphism
+under multiplicative difference — `f(c·x,rk) = c·f(x,rk)` with
+probability **exactly 1**, not merely "limited degree." Combined with the
+construction being a single algebraic round per block (no iteration) and
+a 64-block round-key reuse period, the standalone algebraic layer's
+security margin could not be bounded to a level worth shipping as an
+independent mode.
+
+**Consequence:** VERSION 0x03 is retired, not deferred to a future
+release. There is no 3-round variant of this construction in the
+roadmap; a from-scratch multi-round redesign (internally referred to as
+HADES, targeted v4.0) is the path forward if a standalone algebraic
+cipher is wanted at all. Until then, the algebraic layer only ships
+wrapped in ChaCha20-Poly1305 (VERSION 0x02, the default and now the only
+supported CTR mode), whose IND-CCA2 security does not depend on the
+algebraic layer's own strength — see §5.7.
 
 ---
 
@@ -455,13 +533,20 @@ that does not hold in the streaming chunk-index scheme (v3.1.0 `cagoule_stream.c
 Feature 4) or in future wire formats where the nonce may be carried separately.
 
 **Mitigation**: In v0x02 (ChaCha20-Poly1305), nonce modification is detected
-by AEAD tag failure. In v0x03 (Poly1305-only, experimental), the AAD already
-includes `MAGIC || VERSION || SALT` and the VERSION byte prevents cross-mode
-confusion.
+by AEAD tag failure. VERSION 0x03 is retired as of this same v3.2.0 (see
+§6.6) — the AAD behavior described below for it is historical, not current.
 
-**Plan**: Add nonce to AAD in v3.2.0:
+**Plan**: Add nonce to AAD in a future release (version TBD — see flag below):
 AAD = MAGIC(4) || VERSION(1) || SALT(32) || NONCE(12)
 This will be a wire-format-breaking change and will ship with a VERSION byte bump.
+
+**Resolved (v3.2.0 continuation session):** this plan originally said
+"v3.2.0," which was accurate when written but this v3.2.0 became the
+VERSION-0x03-retirement release (roadmap Item 1/1b) instead — a genuine
+naming collision between two different pieces of work sharing a version
+number, not a typo. Retitled to "a future release" until whoever owns
+this item assigns it an actual version number; do not assume v3.2.0 or
+v3.3.0 without checking what else is scoped for that release.
 
 ### 6.8 C/Python cross-language compatibility (v3.1.0 C wrapper)
 
@@ -489,10 +574,13 @@ the C and Python derivation paths were found and fixed in this release:
 With both fixed, a ciphertext encrypted by the C handle API using RAW mode
 (0x03) round-trips correctly through Python's `decrypt_ctr_raw()` given the
 same `(password, salt)`, and vice versa — verified by direct cross-language
-test, not just matching intermediate parameters.
+test, not just matching intermediate parameters. **(Historical: this was
+true of v3.1.0. VERSION 0x03 is retired as of v3.2.0, §6.6 — the fix
+described above remains real and correct as a fact about that version, but
+neither entry point runs it anymore.)**
 
 **What remains asymmetric by design, not by bug**: the AEAD (0x02) and RAW
-(0x03) *bulk* APIs still have opposite salt-handling behavior between C and
+(0x03, historical, see above) *bulk* APIs had opposite salt-handling behavior between C and
 Python — see section 5.5. That is a deliberate linkability/recoverability
 tradeoff, not something this fix addresses.
 
@@ -521,6 +609,123 @@ __m256i gt   = _mm256_cmpgt_epi64(
     _mm256_xor_si256(b, flip));
 // gt = 0xFF..FF if a > b (unsigned), 0x00..00 otherwise — no branch
 ```
+
+### 7.1b dudect evidence (roadmap Item 6, v3.2.0) — measurement artifact, not a confirmed leak, and not a confirmed clean bill either
+
+§7.1 above describes why the arithmetic is *designed* to be constant-time
+(branchless comparison, no data-dependent memory access). Item 6 asked
+for evidence, not design intent — the v3.1.0 Release Report explicitly
+declined to assert either outcome without it. This is that evidence, and
+it's mixed in a specific, informative way — not a clean "confirmed safe."
+
+**What was run:** the existing `test_constant_time.c` dudect harness
+(`make test-ct`) — Welch's t-test, `|t| ≥ 5` flagged as a candidate leak,
+with a known-constant-time XOR operation as a noise calibration check.
+This infrastructure already existed; Item 6 ran it and interpreted the
+results, it did not build it from scratch.
+
+**Results, three consecutive runs, same binary, same machine:**
+
+| Test | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| Calibration (XOR, known CT) | t=1.00 ✓ | t=0.03 ✓ | t=1.73 ✓ |
+| `mulmod_mersenne64x4`, 8 primes | 4 leak / 4 clean | 5 leak / 3 clean | 7 leak / 1 clean |
+| `mulmod64x4` Barrett, 4 primes | 1 leak / 3 clean | 2 leak / 2 clean | 4 leak / 0 clean |
+| CTR keystream generation, 4 primes | 0 leak / 4 clean | 0 leak / 4 clean | 0 leak / 4 clean |
+
+**Which specific primes flagged as leaking changed between every run** —
+e.g. Mersenne k=59 leaked in runs 2-3 but not run 1; k=83 leaked in run 1
+but not runs 2-3. A genuine hardware-level, operand-dependent timing leak
+in a fixed sequence of branchless instructions would be expected to
+reproduce consistently across runs of the same binary; this doesn't. An
+interleaved-measurement variant of the Mersenne test (isolating whether
+sequential-block thermal/frequency drift was the cause, as opposed to a
+real effect) was built and run as a direct experiment — it did not
+resolve the instability, ruling out that specific alternative explanation
+without ruling in a real leak either.
+
+**Interpretation, per the roadmap's own decision rule ("confirmed
+measurement artifact → document the finding and methodology honestly"):**
+the calibration test alone is not sufficient to certify measurement
+quality for these specific tests — it uses a single fixed value pair
+measured via the same batched-`rdtsc`-in-a-tight-loop pattern as the
+crypto tests, but the crypto tests additionally hold one measurement
+class's *entire input* fixed across 50,000 iterations while the other
+class draws fresh random input every iteration, on hardware where CPU
+governor and Turbo Boost are not under this project's control (the same
+unresolved acceptance-bar gap as Item 0b, not a coincidence — it's the
+same underlying environment problem). The most likely explanation is
+environmental noise interacting with an asymmetric measurement pattern,
+not a genuine data-dependent leak in `mulmod_mersenne64x4`/`mulmod64x4`
+themselves, which are architecturally branchless multiply-and-mask
+sequences with no data-dependent memory access by construction (§7.1).
+
+**What is not being claimed:** that the primitives are proven
+constant-time. The instability here means the *test*, on *this
+hardware*, cannot currently distinguish "clean" from "leaking" for the
+isolated microbenchmarks with confidence either way — that is a
+different, weaker claim than "confirmed clean," and this document isn't
+going to round it up to that.
+
+**What is being claimed, with more confidence:** the CTR keystream
+generation test — the operation that actually executes during real
+encryption, as opposed to an isolated microbenchmark of one arithmetic
+op — was clean across all three runs, both harness variants, and all
+four tested primes. This is the more representative signal for whether
+CAGOULE's actual encrypt/decrypt operations leak, and it's consistently
+negative.
+
+**Per the roadmap's decision rule, this does not trigger Blocker
+promotion** — the evidence doesn't support "confirmed real leak," and
+promoting on an unstable, non-reproducible signal would replace one kind
+of dishonesty (asserting safety without evidence) with another
+(asserting danger without evidence). **Next step, not done here:** re-run
+`make test-ct` on properly pinned hardware (Item 0b's `bench_pinned.sh`
+methodology — governor fixed to `performance`, Turbo disabled, isolated
+core) before either closing this out as "confirmed clean" or escalating
+it. The experimental interleaved-harness variant is preserved at
+`cagoule/c/tests/test_ct_interleaved_experiment.c.investigation` (not
+wired into any Makefile target — investigation artifact, not a test the
+suite runs) for whoever does that pinned-hardware re-run.
+
+### 7.1c Wrapper-level dudect (roadmap Item 6b, v3.2.0) — clean and reproducible
+
+Item 0's profiling (see CHANGELOG.md's v3.2.0 entry) found a fixed O(n)
+overhead in the Python wrapper (`c_uint8_to_bytes`'s ctypes array-slicing
+pitfall), not data-dependent timing — so Item 6b's automatic
+Blocker-promotion trigger did not fire. This is a normal-priority result,
+not an escalation response.
+
+**Methodology:** `scripts/wrapper_dudect.py` — same Welch's t-test
+convention as the C-level harness (§7.1b), measuring `encrypt_ctr()`
+end-to-end (ctypes dispatch, buffer marshaling, AEAD call included) on a
+4096-byte payload, interleaved per-iteration, N=5000: Class A a fixed
+all-zero payload every iteration, Class B a freshly random payload every
+iteration.
+
+**Results, three consecutive runs:** t = -1.23, 0.66, -1.05 — all well
+under the |t|≥5 threshold, and unlike §7.1b's primitive-level results,
+**stable and consistent in both magnitude and sign across runs**, not
+flipping between leak/clean on different runs. The wrapper operates at a
+much larger absolute timescale (~127μs/call) than the C-level
+microbenchmarks (§7.1b's single arithmetic operations), which plausibly
+puts it in a more measurement-friendly regime even without pinned
+hardware — the noise sources that destabilized §7.1b's results are a much
+smaller fraction of a 127μs signal than of a sub-microsecond one. This is
+still not run on governor/Turbo-controlled hardware (Item 0b), so it
+should be re-confirmed there, but the reproducibility here is
+meaningfully stronger evidence than §7.1b's was.
+
+**Housekeeping found during this run, not a security finding:** a stale
+`cagoule/libcagoule.so` (190,264 bytes, predating this pass) sat
+alongside the freshly built `cagoule/c/libcagoule.so` (177,888 bytes),
+triggering `_binding.py`'s existing mismatch-detection warning (the
+defensive logic — correctly picking the newer file and warning rather
+than silently using the wrong one — is the fix already documented in
+§6.1b; this was just a leftover stale artifact, not a recurrence of that
+bug). Removed. If this recurs, it's worth checking why a build artifact
+ended up committed or left in the tree rather than covered by
+`.gitignore`.
 
 ### 7.2 Operations that are NOT constant-time
 
@@ -632,6 +837,7 @@ project's own stated standard.
 | v2.5.3 | v2.5.4 | ✅ Yes | Z-Domain malloc eliminated, security hardening |
 | v3.0.0 | v3.0.1 | ⚠️ Partial | v0x02 CTR ciphertexts are **incompatible** — IV formula changed (fixes `CAGOULE-2026-001`, a real confidentiality vulnerability, not a cosmetic change). v0x01 CBC unaffected. |
 | v3.0.1 | v3.1.0 | ✅ Yes** | v0x02 forward-compatible (IV formula unchanged from v3.0.1). v0x03 is new (opt-in, experimental — see §5.7). Delta-derivation fix (H1/H2, this pass) changed round-key derivation for a subset of `(password, salt)` inputs — see the Breaking Changes note in `CHANGELOG.md`'s v3.1.0 entry for the exact scope. |
+| v3.1.0 | v3.2.0 | ✅ Yes*** | v0x01/v0x02 unaffected. VERSION 0x03 retired — see CHANGELOG.md's v3.2.0 entry and §6.6. Any ciphertext actually produced under v3.1.0's opt-in v0x03 (there is no telemetry on whether any exist) can still be decrypted by hand-calling the retired-but-not-deleted C implementation directly if ever needed — the *default* `decrypt_ctr_raw()`/`cagoule_decrypt_with_handle_raw()` entry points no longer reach it, by design. |
 
 *CBC ciphertexts (v0x01) from v2.5.x decrypt correctly in v3.0.0 via automatic VERSION dispatch.
 CTR ciphertexts (v0x02) are new in v3.0.0 and cannot be decrypted by earlier versions.
@@ -642,10 +848,20 @@ isn't just "new format" — existing v3.0.0 CTR ciphertexts must be
 re-encrypted, not just re-read, after upgrading. See the advisory at the
 top of this document.
 
+***v3.1.0 → v3.2.0: no ciphertext format changed. This entry exists
+because an *API surface* was retired (v0x03's opt-in encrypt/decrypt
+path), which is a compatibility-relevant change even though it isn't a
+wire-format break.
+
 The CGL1 wire format (`MAGIC | VERSION | SALT | NONCE | CT | TAG` for
 v0x01/v0x02; `MAGIC | VERSION | SALT | CT | TAG`, no NONCE, for v0x03) is
-stable. VERSION 0x01 = CBC, VERSION 0x02 = CTR (default), VERSION 0x03 =
-CTR without the ChaCha20 layer (experimental, opt-in only, v3.1.0+).
+stable. VERSION 0x01 = CBC, VERSION 0x02 = CTR (default, and as of
+v3.2.0 the only supported CTR mode). VERSION 0x03 (CTR without the
+ChaCha20 layer) is retired as of v3.2.0 — see §6.6 — and its wire-format
+description above is retained only because the byte layout itself is
+still parseable (relevant to the retirement regression tests, which
+construct structurally-valid-looking 0x03 headers to confirm they're
+rejected), not because the mode is usable.
 Breaking changes will increment the minor version and will be announced
 with migration guidance.
 
@@ -689,7 +905,7 @@ Expected response time: **72 hours**.
 ## Appendix — Quick Security Reference
 
 ```
-✅ CAGOULE v3.1.0 provides:
+✅ CAGOULE v3.2.0 provides:
    Confidentiality    — ChaCha20 + algebraic diffusion layer (CBC or CTR)
    Integrity          — Poly1305 authentication tag (16 bytes)
    Wrong-password     — AEAD tag check before plaintext return
@@ -706,7 +922,12 @@ Expected response time: **72 hours**.
    Key management / rotation / revocation
    Protection against compromised endpoints
    Constant-time Python API
-   Formal security proof of the algebraic layer
+   Formal security proof of the algebraic layer standing alone — actively
+     attempted (roadmap Item 1, v3.2.0) and confirmed not achievable with
+     the current single-round construction; see §6.6. The algebraic layer
+     wrapped in ChaCha20-Poly1305 (v0x02, default) does not depend on this.
+   A standalone algebraic cipher mode — VERSION 0x03 is retired (§6.6),
+     not merely unproven; there is no opt-in path as of v3.2.0
    ARM / Apple Silicon / Windows support
    Metadata concealment (ciphertext length visible)
 ```

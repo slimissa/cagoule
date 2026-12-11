@@ -56,12 +56,16 @@ from .cipher    import encrypt as _encrypt_cbc_raw
 from .decipher  import decrypt as _decrypt_cbc_raw
 from .cipher_ctr   import encrypt_ctr, encrypt_bulk_ctr
 from .decipher_ctr import decrypt_ctr, decrypt_bulk_ctr, _dispatch_decrypt
-# v3.1.0 — VERSION 0x03, EXPÉRIMENTAL (Poly1305 seul, sans ChaCha20).
-# Volontairement PAS branché sur encrypt()/decrypt() : nécessite un import
-# explicite + allow_experimental=True + CAGOULE_EXPERIMENTAL_NO_AEAD=1.
-# Voir cagoule/cipher_ctr_raw.py pour l'avertissement de sécurité complet.
+# RETIRED v3.2.0, Item 1b — VERSION 0x03 (Poly1305 seul, sans ChaCha20).
+# encrypt_ctr_raw()/decrypt_ctr_raw() lèvent désormais
+# Version0x03RetiredError inconditionnellement -- voir
+# cagoule/cipher_ctr_raw.py et docs/item1_indcpa_proof_attempt_v1.md.
+# Toujours importées et exportées ici (pas de suppression de l'API
+# publique) pour que le code appelant existant obtienne une erreur
+# claire à l'exécution plutôt qu'un ImportError à l'import.
 from .cipher_ctr_raw import (
-    encrypt_ctr_raw, decrypt_ctr_raw, ExperimentalModeError,
+    encrypt_ctr_raw, decrypt_ctr_raw,
+    ExperimentalModeError, Version0x03RetiredError,
 )
 
 # ── API principale (CTR par défaut en v3.0.0) ──────────────────────────
@@ -157,8 +161,10 @@ __all__ = [
     "encrypt_cbc", "decrypt_cbc",
     # Migration
     "migrate_cbc_to_ctr",
-    # v3.1.0 — VERSION 0x03 EXPÉRIMENTAL (voir cipher_ctr_raw.py)
-    "encrypt_ctr_raw", "decrypt_ctr_raw", "ExperimentalModeError",
+    # RETIRED v3.2.0, Item 1b — VERSION 0x03 (voir cipher_ctr_raw.py) —
+    # exportées pour compat, lèvent Version0x03RetiredError inconditionnellement
+    "encrypt_ctr_raw", "decrypt_ctr_raw",
+    "ExperimentalModeError", "Version0x03RetiredError",
     # v3.1.0 — API C unifiée mono-message (cagoule_api.c), infra TEST/KAT
     "encrypt_v3", "decrypt_v3", "c_encrypt_v3", "c_decrypt_v3",
     # v3.1.0 — API de chiffrement en flux (cagoule_stream.c)

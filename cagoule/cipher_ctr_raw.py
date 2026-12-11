@@ -2,7 +2,30 @@
 cipher_ctr_raw.py — Pipeline CTR expérimental sans ChaCha20 (CAGOULE v3.1.0)
 
 ================================================================================
-⚠️  EXPÉRIMENTAL — VERSION CGL1 0x03 — RECHERCHE / BENCHMARK UNIQUEMENT  ⚠️
+⛔  RETIRÉ (v3.2.0, Item 1b) — VERSION CGL1 0x03 — AUCUN CHEMIN D'ACTIVATION  ⛔
+================================================================================
+Le kill criterion de l'Item 1 du roadmap v3.2.0 s'est déclenché : la tentative
+de preuve IND-CPA pour la couche algébrique CAGOULE seule n'a PAS convergé.
+Voir docs/item1_indcpa_proof_attempt_v1.md pour l'analyse complète. Résumé :
+
+  - Un seul round algébrique par bloc (pas de construction itérée)
+  - S-box de degré ~1 mélangeant deux structures algébriques incompatibles
+    (multiplication mod p et XOR)
+  - Période de réutilisation des clés de ronde = 64 blocs, exploitable en
+    mode CTR (entrées connues/structurées par construction)
+  - Aucune hypothèse de difficulté existante (DDH/LWE/RSA/log discret) ne
+    modélise cette composition spécifique
+
+encrypt_ctr_raw()/decrypt_ctr_raw() lèvent désormais Version0x03RetiredError
+INCONDITIONNELLEMENT, quels que soient allow_experimental et la variable
+d'environnement CAGOULE_EXPERIMENTAL_NO_AEAD. Il n'existe plus de chemin
+d'activation. Le texte ci-dessous (avant ce bloc) décrit le mode tel qu'il
+existait AVANT le retrait -- conservé comme référence historique de ce qui a
+été implémenté et audité, pas comme description du comportement actuel.
+================================================================================
+
+================================================================================
+⚠️  EXPÉRIMENTAL (historique, avant retrait v3.2.0) — VERSION CGL1 0x03  ⚠️
 ================================================================================
 Ce module retire ChaCha20-Poly1305 du pipeline et n'authentifie le ciphertext
 qu'avec Poly1305 seul, appliqué directement sur la sortie du pipeline
@@ -70,7 +93,6 @@ Activation — double gate explicite (MVP Python, avant cagoule_api.c) :
 from __future__ import annotations
 
 import os
-import warnings
 from typing import Optional
 
 from cryptography.hazmat.primitives.poly1305 import Poly1305
@@ -99,29 +121,50 @@ ENV_GATE_VAR = "CAGOULE_EXPERIMENTAL_NO_AEAD"
 
 
 class ExperimentalModeError(RuntimeError):
-    """Levée quand VERSION 0x03 est utilisé sans l'opt-in explicite requis."""
+    """
+    Levée quand VERSION 0x03 est utilisé.
+
+    RETIRED (v3.2.0, Item 1b) : conservée pour compatibilité (code
+    appelant existant qui catch ExperimentalModeError continue de
+    fonctionner), mais VERSION 0x03 n'a plus de chemin d'opt-in du tout —
+    voir Version0x03RetiredError ci-dessous, systématiquement levée à sa
+    place désormais.
+    """
+
+
+class Version0x03RetiredError(ExperimentalModeError):
+    """
+    Levée systématiquement pour toute tentative d'utiliser VERSION 0x03.
+
+    RETIRÉ en v3.2.0 (roadmap Item 1, kill criterion déclenché) : l'analyse
+    formelle (docs/item1_indcpa_proof_attempt_v1.md) conclut que la
+    construction actuelle (1 seul round algébrique par bloc, S-box de
+    degré ~1 mélangeant multiplication mod p et XOR, période de clés de
+    ronde = 64 blocs exploitable sous entrées connues en mode CTR) ne peut
+    PAS converger vers une preuve IND-CPA par réduction. Ce n'est pas un
+    verrou expérimental à lever -- il n'existe plus AUCUN chemin
+    d'activation, quels que soient allow_experimental et la variable
+    d'environnement CAGOULE_EXPERIMENTAL_NO_AEAD.
+    """
 
 
 def _check_experimental_gate(allow_experimental: bool) -> None:
-    env_flag = os.environ.get(ENV_GATE_VAR) == "1"
-    if not (allow_experimental and env_flag):
-        raise ExperimentalModeError(
-            "VERSION 0x03 (Poly1305 seul, sans ChaCha20) est un mode de "
-            "recherche expérimental — la confidentialité dépend d'une preuve "
-            "IND-CPA NON ENCORE publiée pour la couche algébrique CAGOULE "
-            "(roadmap v3.1.0 §2, SECURITY.md §6.6). "
-            f"Requiert allow_experimental=True ET la variable d'environnement "
-            f"{ENV_GATE_VAR}=1. "
-            "Pour tout usage applicatif, utiliser cagoule.encrypt() / "
-            "encrypt_ctr() (VERSION 0x02, défaut, IND-CCA2 prouvé)."
-        )
-    warnings.warn(
-        "CAGOULE VERSION 0x03 : confidentialité dépendante d'une preuve "
-        "IND-CPA NON ENCORE établie pour la couche algébrique CAGOULE. "
-        "Usage recherche/benchmark uniquement — ne pas utiliser pour des "
-        "données réelles.",
-        UserWarning,
-        stacklevel=3,
+    # RETIRED v3.2.0, Item 1b — voir Version0x03RetiredError ci-dessus et
+    # docs/item1_indcpa_proof_attempt_v1.md. allow_experimental et
+    # CAGOULE_EXPERIMENTAL_NO_AEAD sont désormais tous les deux ignorés :
+    # ce n'est plus un gate conditionnel, c'est un refus systématique.
+    # Paramètre conservé pour compatibilité de signature d'appel.
+    del allow_experimental
+    raise Version0x03RetiredError(
+        "VERSION 0x03 (Poly1305 seul, sans ChaCha20) est RETIRÉ depuis "
+        "v3.2.0 : la tentative de preuve IND-CPA pour la couche algébrique "
+        "CAGOULE seule n'a pas convergé (roadmap Item 1, kill criterion "
+        "déclenché -- voir docs/item1_indcpa_proof_attempt_v1.md pour "
+        "l'analyse complète). Il n'existe plus de chemin d'activation : "
+        f"allow_experimental et {ENV_GATE_VAR} sont tous deux ignorés. "
+        "Pour tout usage applicatif, utiliser cagoule.encrypt() / "
+        "encrypt_ctr() (VERSION 0x02, défaut, IND-CCA2 prouvé via "
+        "ChaCha20-Poly1305)."
     )
 
 

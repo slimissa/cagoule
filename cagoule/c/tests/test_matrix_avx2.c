@@ -312,7 +312,7 @@ static void bench_65k_blocks(void) {
 /* ── main ────────────────────────────────────────────────────────── */
 int main(void) {
     printf("══════════════════════════════════════════════════\n");
-    printf("  test_matrix_avx2 — CAGOULE v3.1.0\n");
+    printf("  test_matrix_avx2 — CAGOULE v3.2.0\n");
     printf("══════════════════════════════════════════════════\n");
     printf("  Backend AVX2 actif : %s\n",
            cagoule_matrix_backend_is_avx2() ? "✓ OUI" : "✗ NON (fallback scalaire)");

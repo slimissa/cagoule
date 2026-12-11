@@ -6,6 +6,29 @@
  * une poignée de fonctions C, buffer de sortie possédé par l'appelant.
  *
  * ════════════════════════════════════════════════════════════════════
+ * ⚠️  RETIRED (v3.2.0, Item 1b) — VERSION 0x03 / *_raw() functions
+ * ════════════════════════════════════════════════════════════════════
+ * The roadmap Item 1 kill criterion fired: the IND-CPA proof attempt for
+ * CAGOULE's algebraic layer standing alone (no ChaCha20-Poly1305) did not
+ * converge. Reasons, in full, in docs/item1_indcpa_proof_attempt_v1.md:
+ * single algebraic round per block (no iterated construction), an S-box
+ * whose degree-~1 characterization mixes two incompatible algebraic
+ * structures (multiplication mod p, XOR), a 64-block round-key reuse
+ * period exploitable under CTR mode's known-input setting, and no
+ * existing hardness assumption (DDH/LWE/RSA/discrete-log) that models
+ * this specific composition.
+ *
+ * cagoule_encrypt_with_handle_raw()/cagoule_decrypt_with_handle_raw()
+ * below now return CAGOULE_API_ERR_RETIRED unconditionally --
+ * allow_experimental and CAGOULE_EXPERIMENTAL_NO_AEAD are both ignored.
+ * There is no opt-in path. The rest of this header's discussion of the
+ * 0x03 IV-derivation security argument (§ below) is preserved as
+ * historical record of what was audited before retirement, not as a
+ * live security guarantee for a mode that no longer runs. All of the
+ * comments below that still describe 0x03 in the present tense predate
+ * this retirement; read them as "this was true of the code while it was
+ * reachable," not as current guidance.
+ * ════════════════════════════════════════════════════════════════════
  * ⚠️  CONSTAT DE SÉCURITÉ — RÉUTILISATION DE HANDLE (lire avant usage)
  * ════════════════════════════════════════════════════════════════════
  * CORRECTIF (audit round 2, M1) : ce paragraphe décrivait à l'origine
@@ -116,6 +139,16 @@
 #define CAGOULE_API_ERR_KDF      -5
 #define CAGOULE_API_ERR_CRYPTO   -6   /* Échec OpenSSL EVP interne */
 #define CAGOULE_API_ERR_ALLOC    -7
+/* v3.2.0, Item 1b : VERSION 0x03 est RETIRÉ (kill criterion du roadmap
+ * Item 1 déclenché — voir docs/item1_indcpa_proof_attempt_v1.md). Code
+ * distinct de CAGOULE_API_ERR_EXPERIMENTAL_DISABLED : ce dernier signifiait
+ * "pas encore activé, activable via allow_experimental + variable d'env" ;
+ * celui-ci signifie qu'il n'existe plus aucun chemin d'activation, quels
+ * que soient les flags passés. Nouveau code ajouté en fin de liste,
+ * n'importe quelle valeur négative libre convient pour la stabilité ABI —
+ * les valeurs existantes ne sont pas renumérotées. */
+#define CAGOULE_API_ERR_RETIRED  -9   /* VERSION 0x03 retiré définitivement (v3.2.0) */
+#define CAGOULE_API_ERR_MLOCK    -10  /* mlock()/munlock() a échoué -- voir errno côté appelant */
 
 /**
  * Traduit un code de retour cagoule_api.h (CAGOULE_API_OK ou l'un des
@@ -133,7 +166,7 @@
 const char* cagoule_api_strerror(int code);
 
 #define CAGOULE_API_VERSION_AEAD 0x02   /* ChaCha20-Poly1305 — défaut */
-#define CAGOULE_API_VERSION_RAW  0x03   /* Poly1305 seul — expérimental */
+#define CAGOULE_API_VERSION_RAW  0x03   /* Poly1305 seul — RETIRÉ v3.2.0, voir CAGOULE_API_ERR_RETIRED */
 
 #define CAGOULE_API_OVERHEAD_AEAD 65    /* MAGIC+VERSION+SALT+NONCE+TAG */
 #define CAGOULE_API_OVERHEAD_RAW  53    /* MAGIC+VERSION+SALT+TAG (corrigé, roadmap §6.1) */
@@ -154,6 +187,119 @@ CagouleKeyHandle* cagoule_derive_key(const uint8_t* password, size_t pwd_len,
 
 /** Libère le handle — zéroïse k_master/k_stream/poly_key/round_keys/z_offset. */
 void cagoule_key_handle_free(CagouleKeyHandle* handle);
+
+/**
+ * cagoule_key_handle_lock() / cagoule_key_handle_unlock() — roadmap Item 10.
+ *
+ * mlock()/munlock() the handle's own memory (which holds the full
+ * CagouleDerivedParams -- k_master, k_stream, matrix, round keys, etc. --
+ * embedded by value, not behind a separate pointer, so locking
+ * sizeof(*handle) bytes at the handle's address covers everything).
+ * Prevents this memory from being swapped to disk for the handle's
+ * lifetime, at the cost of pinning that (small, fixed-size) amount of
+ * physical RAM.
+ *
+ * Linux-only. Returns CAGOULE_API_ERR_MLOCK on failure -- common causes:
+ * RLIMIT_MEMLOCK too low (default 64KB on many systems; this handle is
+ * far smaller than that, but a process that's already locked other
+ * memory can still hit the limit), or missing CAP_IPC_LOCK for an
+ * unprivileged process on some kernel configurations. A failure here
+ * does NOT mean the handle is unusable -- encryption/decryption still
+ * works without the lock, just without the swap-protection guarantee.
+ * Callers that treat mlock() failure as fatal should decide that policy
+ * themselves; this function reports the failure, it doesn't judge it.
+ *
+ * NOTE: mlock() operates on whole pages. A plain heap-allocated handle
+ * is not guaranteed page-aligned, so locking it may also lock (harmless,
+ * unrelated) neighboring heap data that happens to share a page -- this
+ * is standard mlock() behavior, not a bug specific to this API.
+ *
+ * cagoule_key_handle_free() does NOT automatically unlock a locked
+ * handle before freeing it -- call cagoule_key_handle_unlock() first if
+ * you called cagoule_key_handle_lock(). (munlock() on already-freed
+ * memory is undefined behavior; this ordering requirement is the
+ * caller's responsibility, matching mlock()/munlock()'s own contract.)
+ */
+int cagoule_key_handle_lock(CagouleKeyHandle* handle);
+int cagoule_key_handle_unlock(CagouleKeyHandle* handle);
+
+/**
+ * cagoule_decrypt_into() — roadmap Item 10.
+ *
+ * Same contract as cagoule_decrypt_with_handle() (caller-owned output
+ * buffer -- that function already never heap-allocates final plaintext,
+ * see its own comment) PLUS one additional hardening property: for
+ * messages up to CAGOULE_DECRYPT_INTO_STACK_THRESHOLD bytes, the
+ * intermediate (post-ChaCha20, pre-algebraic-CTR) ciphertext buffer that
+ * cagoule_decrypt_with_handle() heap-allocates and cleanses is instead
+ * stack-allocated here, avoiding a heap allocation of ANY
+ * cryptographically sensitive intermediate value, not just the final
+ * plaintext. Larger messages fall back to the same heap-allocate-and-
+ * cleanse behavior as cagoule_decrypt_with_handle(), for the same reason
+ * that function does it that way: unbounded stack allocation for
+ * arbitrary-sized input is its own risk (stack overflow), not a smaller
+ * one than a cleansed heap allocation.
+ *
+ * Use this over cagoule_decrypt_with_handle() when messages are
+ * typically small (well under the threshold) and you want to minimize
+ * the number of places sensitive intermediate data ever touches the
+ * heap allocator at all, even briefly and even when correctly cleansed.
+ * For messages routinely larger than the threshold, this function
+ * provides no benefit over cagoule_decrypt_with_handle() and exists
+ * mainly for a uniform call site that automatically gets the stack-path
+ * benefit when the size happens to qualify.
+ */
+#define CAGOULE_DECRYPT_INTO_STACK_THRESHOLD 8192
+
+int cagoule_decrypt_into(CagouleKeyHandle* handle,
+                          const uint8_t* ct, size_t ct_len,
+                          uint8_t* out, size_t* out_len);
+
+/**
+ * cagoule_wrap_key() / cagoule_unwrap_key() — roadmap Item 11.
+ * Spec: docs/item11_keywrap_spec.md (reviewed and approved, with one
+ * correction made during implementation — see that file and the header
+ * comment above these functions' definitions in cagoule_api.c for what
+ * changed and why: the wire format transmits the synthetic nonce,
+ * despite the originally-approved spec text saying it wouldn't need to).
+ *
+ * Wraps (encrypts+authenticates) a small, fixed-purpose symmetric key
+ * under a key derived from master_key. Deterministic: wrapping the same
+ * key_to_wrap value twice under the same (master_key, key_id) produces
+ * identical output — intentional (RFC 5297 SIV precedent), and it means
+ * this construction leaks equality of wrapped values under a fixed
+ * wrapping context. This is NOT a general-purpose encrypt() replacement
+ * — max 64 bytes of key material, enforced.
+ *
+ * @param key_to_wrap   Key material to wrap, 1-64 bytes.
+ * @param master_key    64 bytes (CAGOULE_K_MASTER_LEN) -- NOT tied to a
+ *                       CagouleKeyHandle; caller supplies raw k_master.
+ * @param key_id        Optional purpose/context string, 0-32 bytes.
+ *                       Pass NULL/0 for none. Affects nonce derivation
+ *                       only -- not authenticated as AEAD associated
+ *                       data (no AAD support in this version).
+ * @param out            Buffer, >= key_len + 65 bytes
+ *                       (MAGIC+VERSION+NONCE+TAG overhead = 33 bytes,
+ *                       so out must be >= key_len + 33).
+ *
+ * cagoule_unwrap_key() requires the SAME key_id used to wrap -- a
+ * mismatched key_id will fail with CAGOULE_API_ERR_AUTH (the nonce
+ * consistency check fails), not a more specific error, matching AEAD's
+ * usual "don't distinguish failure reasons" discipline.
+ */
+#define CAGOULE_WRAP_KEY_MAX_LEN     64
+#define CAGOULE_WRAP_KEY_ID_MAX_LEN  32
+#define CAGOULE_WRAP_OVERHEAD        33  /* MAGIC(4)+VERSION(1)+NONCE(12)+TAG(16) */
+
+int cagoule_wrap_key(const uint8_t *key_to_wrap, size_t key_len,
+                      const uint8_t *master_key,
+                      const uint8_t *key_id, size_t key_id_len,
+                      uint8_t *out, size_t *out_len);
+
+int cagoule_unwrap_key(const uint8_t *wrapped, size_t wrapped_len,
+                        const uint8_t *master_key,
+                        const uint8_t *key_id, size_t key_id_len,
+                        uint8_t *out, size_t *out_len);
 
 /* ── Tailles de buffer requises (à appeler avant d'allouer `out`) ───── */
 static inline size_t cagoule_api_encrypt_out_len(size_t pt_len) { return pt_len + CAGOULE_API_OVERHEAD_AEAD; }
@@ -179,11 +325,12 @@ int cagoule_decrypt_with_handle(CagouleKeyHandle* handle,
                                  const uint8_t* ct, size_t ct_len,
                                  uint8_t* out, size_t* out_len);
 
-/* ── Chemin bulk — VERSION 0x03 (expérimental, Poly1305 seul) ───────
- * Gate double, comme cipher_ctr_raw.py (Feature 1) : nécessite
- * allow_experimental=1 ET la variable d'environnement
- * CAGOULE_EXPERIMENTAL_NO_AEAD=1 au moment de l'appel (vérifié à
- * l'exécution, pas seulement à la compilation — voir cagoule_api.c). */
+/* ── Chemin bulk — VERSION 0x03 — RETIRÉ v3.2.0 ──────────────────────
+ * Ces deux fonctions retournent CAGOULE_API_ERR_RETIRED sans exception,
+ * quels que soient allow_experimental et CAGOULE_EXPERIMENTAL_NO_AEAD.
+ * Signature conservée pour compatibilité ABI/appelants existants -- ne
+ * pas retirer les paramètres, seul le comportement a changé.
+ * Voir docs/item1_indcpa_proof_attempt_v1.md pour le raisonnement complet. */
 int cagoule_encrypt_with_handle_raw(CagouleKeyHandle* handle, int allow_experimental,
                                      const uint8_t* pt, size_t pt_len,
                                      uint8_t* out, size_t* out_len);

@@ -1,5 +1,5 @@
 /**
- * test_cipher_pipeline4.c — Tests parité & benchmarks pipeline4 v3.1.0
+ * test_cipher_pipeline4.c — Tests parité & benchmarks pipeline4 v3.2.0
  *
  * Vérifie :
  *   1. Déterminisme : deux appels identiques → même ciphertext
@@ -344,7 +344,7 @@ static void test_decrypt_residual_regression(void) {
 /* ── main ─────────────────────────────────────────────────────────── */
 int main(void) {
     printf("═══════════════════════════════════════════════════════\n");
-    printf("  test_cipher_pipeline4 — CAGOULE v3.1.0\n");
+    printf("  test_cipher_pipeline4 — CAGOULE v3.2.0\n");
     printf("═══════════════════════════════════════════════════════\n");
 
     setup();
