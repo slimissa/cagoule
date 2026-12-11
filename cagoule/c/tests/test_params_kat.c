@@ -147,7 +147,7 @@ static void test_kat_different_salt_diverges(void) {
 }
 
 int main(void) {
-    puts("=== test_params_kat CAGOULE v3.1.0 ===");
+    puts("=== test_params_kat CAGOULE v3.2.0 ===");
     test_kat_derive();
     test_kat_deterministic_repeat();
     test_kat_different_salt_diverges();

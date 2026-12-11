@@ -179,7 +179,7 @@ static void test_small_prime_fallback(void) {
 /* ── Main ─────────────────────────────────────────────────────────── */
 int main(void) {
     printf("══════════════════════════════════════════\n");
-    printf("  CAGOULE v3.1.0 — test_sbox.c\n");
+    printf("  CAGOULE v3.2.0 — test_sbox.c\n");
     printf("══════════════════════════════════════════\n");
 
     test_small_prime_fallback();

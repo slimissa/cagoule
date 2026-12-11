@@ -329,7 +329,7 @@ static void test_handle_truncated_tag(void) {
 }
 
 int main(void) {
-    puts("=== test_error_paths CAGOULE v3.1.0 ===");
+    puts("=== test_error_paths CAGOULE v3.2.0 ===");
     test_v3_roundtrip();
     test_v3_wrong_password();
     test_v3_corrupted_ciphertext();
