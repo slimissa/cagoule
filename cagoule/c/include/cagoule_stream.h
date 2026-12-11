@@ -10,8 +10,8 @@
  * niveau de sécurité que le mode single-shot). Le mode Poly1305-seul (0x03)
  * est disponible uniquement sous le même double gate que cipher_ctr_raw.py.
  *
- * Wire format — C-API uniquement pour v3.1.0, pas de VERSION byte CGL1
- * dédié (roadmap §4, décision "streaming is C-API only for v3.1.0").
+ * Wire format — C-API uniquement pour v3.2.0, pas de VERSION byte CGL1
+ * dédié (roadmap §4, décision "streaming is C-API only for v3.2.0").
  * L'appelant est responsable du framing/persistance entre chunks.
  *
  * Format par chunk (output de cagoule_stream_update) :
@@ -90,8 +90,12 @@ typedef struct CagouleStreamCtx CagouleStreamCtx;
  * @param password, pwd_len   Mot de passe
  * @param chunk_size          Taille de chunk en octets (0 -> défaut 64KB).
  *                            Le dernier chunk peut être plus petit.
- * @param allow_experimental  0 -> VERSION 0x02 ChaCha20-Poly1305 (défaut).
- *                            1 + CAGOULE_EXPERIMENTAL_NO_AEAD=1 -> Poly1305 seul (0x03).
+ * @param allow_experimental  RETIRED v3.2.0, Item 1b : n'a plus d'effet,
+ *                            quels que soient sa valeur et
+ *                            CAGOULE_EXPERIMENTAL_NO_AEAD -- toute session
+ *                            est désormais VERSION 0x02 ChaCha20-Poly1305.
+ *                            Paramètre conservé pour compat d'appel. Voir
+ *                            docs/item1_indcpa_proof_attempt_v1.md.
  *
  * @return contexte alloué, ou NULL en cas d'erreur.
  */
