@@ -13,7 +13,31 @@
 #include <string.h>
 #include <stdio.h>
 #include <assert.h>
-#include <openssl/crypto.h> 
+#include <stdint.h>  /* uint8_t -- needed directly by the zeroization
+                        block below, which sits before this file's other
+                        local headers would otherwise provide it
+                        transitively; not relying on include order. */
+
+/* OPENSSL_cleanse() is not available for wasm32 (Emscripten ships no
+ * libcrypto port) -- this file compiles for both the native and WASM
+ * targets (SRCS and SRCS_WASM in the Makefile both include it), so
+ * unlike cagoule_omega.c/cagoule_omega_wasm.c (which are two separate
+ * files for the two targets), this one stays a single file and picks
+ * its zeroization primitive at compile time via the same
+ * `#ifndef __EMSCRIPTEN__` pattern cagoule_omega_wasm.c already
+ * established. Portable fallback is the identical volatile-write loop
+ * used there -- not a new idiom, matching what's already proven correct
+ * elsewhere in this codebase. */
+#ifndef __EMSCRIPTEN__
+#include <openssl/crypto.h>
+#define CAGOULE_MATRIX_SECURE_ZERO(ptr, len) OPENSSL_cleanse((ptr), (len))
+#else
+static inline void cagoule_matrix_volatile_zero(void *ptr, size_t len) {
+    volatile uint8_t *v = (volatile uint8_t *)ptr;
+    for (size_t i = 0; i < len; i++) v[i] = 0;
+}
+#define CAGOULE_MATRIX_SECURE_ZERO(ptr, len) cagoule_matrix_volatile_zero((ptr), (len))
+#endif
 
 #include "cagoule_math.h"
 #include "cagoule_matrix.h"
@@ -256,7 +280,7 @@ __attribute__((force_align_arg_pointer)) CagouleMatrix* cagoule_matrix_build(con
 
 void cagoule_matrix_free(CagouleMatrix* m) {
     if (m) {
-        OPENSSL_cleanse(m, sizeof(*m));
+        CAGOULE_MATRIX_SECURE_ZERO(m, sizeof(*m));
         free(m);
     }
 }
