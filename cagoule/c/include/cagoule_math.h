@@ -87,6 +87,11 @@ static inline void mulacc128(__uint128_t *acc, uint64_t a, uint64_t b) {
  *   hi*2^64 + lo ≡ hi*k + lo (mod p)
  * Since hi < k (accumulator < k*p < k*2^64), hi*k fits in uint64_t. */
 static inline uint64_t reduce128_mersenne(__uint128_t acc, uint64_t p, uint64_t k) {
+    /* Precondition: acc < k*p. If violated, the two conditional subtracts
+     * below are insufficient (the reduced value can be >= 2p). Documented
+     * in the finding and asserted here (Tier 1 finding 3): without it, a
+     * caller who accumulates past k*p silently gets a wrong result. */
+    assert(acc < (__uint128_t)k * p);
     uint64_t hi = (uint64_t)(acc >> 64);
     uint64_t lo = (uint64_t)acc;
     /* hi < k < 2^10, so hi*k < 2^74 — fits in __uint128_t */
