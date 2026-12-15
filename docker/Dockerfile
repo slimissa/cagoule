@@ -19,6 +19,7 @@ FROM alpine:3.20 AS builder
 
 RUN apk add --no-cache \
     build-base \
+    pkgconf \
     openssl-dev \
     argon2-dev
 # NOTE: on this session's Debian/Ubuntu host, `openssl-dev`'s equivalent
