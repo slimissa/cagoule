@@ -373,7 +373,7 @@ supersede the v3.0.0-era table that previously stood here.
 |-----------|-----------|-------|
 | CTR encrypt (C, AVX2, production config) | 50.5 MB/s | Z-Domain Shifting active; AVX2 lazy-reduction fix applied |
 | CTR encrypt (C, AVX2, best-case single run) | 52.8 MB/s | Same build, favorable measurement |
-| CTR encrypt (C, forced scalar) | 45.8 MB/s | For comparison — AVX2 is no longer slower than scalar |
+| CTR encrypt (C, forced scalar) | 42.6 MB/s | For comparison — measured after finding 6 fix (_avx2_ok now honors CAGOULE_FORCE_SCALAR; the previous 45.8 MB/s was measuring AVX2) |
 | CTR encrypt (Python e2e) | 26–32 MB/s | Environment-dependent; ctypes overhead confirmed <1%, not the bottleneck |
 | CBC encrypt (1 MB) | ~7-9 MB/s | Not in scope for the v3.1.0 performance work — unchanged |
 | S-box Feistel | ~70-120 MB/s | AVX2 vectorized |
