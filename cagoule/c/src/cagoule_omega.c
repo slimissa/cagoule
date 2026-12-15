@@ -364,5 +364,5 @@ void cagoule_omega_secure_zeroize(void)
 
 const char* cagoule_omega_version(void)
 {
-    return "3.1.0";
+    return "3.2.0";
 }

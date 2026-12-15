@@ -14,7 +14,7 @@
 
 /* Identifiant de version interne pour le MAC AAD — distingue les deux modes
  * à la vérification sans exposer un VERSION byte CGL1 (pas de nouveau
- * format wire : roadmap §4 décision "C-API only for v3.1.0"). */
+ * format wire : roadmap §4 décision "C-API only for v3.2.0"). */
 #define STREAM_VERSION_AEAD  0x02
 #define STREAM_VERSION_RAW   0x03
 
@@ -153,19 +153,16 @@ CagouleStreamCtx* cagoule_stream_init(const uint8_t *password, size_t pwd_len,
 {
     if (!password) return NULL;
 
-    /* Double gate pour le mode expérimental 0x03 */
-    /* CORRECTIF v3.1.0 (Finding 3) : allow_experimental=1 sans env var →
-     * mode sûr par défaut (experimental=0), pas NULL. Le NULL ne doit être
-     * retourné que si l'appelant a explicitement demandé le mode expérimental
-     * ET que le gate env var n'est pas ouvert — ce n'est pas le cas ici :
-     * allow_experimental signifie "je suis prêt à utiliser le mode expérimental
-     * si le gate est ouvert", pas "je le requiers impérativement". */
+    /* RETIRED v3.2.0, Item 1b (roadmap Item 1 kill criterion déclenché --
+     * voir docs/item1_indcpa_proof_attempt_v1.md). experimental est
+     * désormais TOUJOURS 0, quels que soient allow_experimental et
+     * CAGOULE_EXPERIMENTAL_NO_AEAD : ce chemin retombait déjà silencieusement
+     * en mode sûr AEAD 0x02 quand le gate n'était pas ouvert (Finding 3,
+     * v3.1.0) -- la retraite consiste simplement à ne plus jamais ouvrir
+     * ce gate. allow_experimental reste un paramètre accepté (compat ABI)
+     * mais n'a plus aucun effet. */
+    (void)allow_experimental;
     int experimental = 0;
-    if (allow_experimental) {
-        const char *env = getenv("CAGOULE_EXPERIMENTAL_NO_AEAD");
-        if (env && strcmp(env, "1") == 0) experimental = 1;
-        /* sinon : experimental reste 0 (mode sûr par défaut) */
-    }
 
     CagouleStreamCtx *ctx = calloc(1, sizeof(CagouleStreamCtx));
     if (!ctx) return NULL;
@@ -215,12 +212,10 @@ CagouleStreamCtx* cagoule_stream_init_from_salt(const uint8_t *password, size_t 
 {
     if (!password || !session_salt) return NULL;
 
-    /* CORRECTIF v3.1.0 (Finding 4) : même correction que stream_init */
+    /* RETIRED v3.2.0, Item 1b -- même retrait que cagoule_stream_init()
+     * ci-dessus, voir le commentaire complet là-bas. */
+    (void)allow_experimental;
     int experimental = 0;
-    if (allow_experimental) {
-        const char *env = getenv("CAGOULE_EXPERIMENTAL_NO_AEAD");
-        if (env && strcmp(env, "1") == 0) experimental = 1;
-    }
 
     CagouleStreamCtx *ctx = calloc(1, sizeof(CagouleStreamCtx));
     if (!ctx) return NULL;

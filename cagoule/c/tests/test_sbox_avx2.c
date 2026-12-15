@@ -378,7 +378,7 @@ static void bench_65k_blocks(void) {
 /* ── main ─────────────────────────────────────────────────────────── */
 int main(void) {
     printf("══════════════════════════════════════════════════════\n");
-    printf("  test_sbox_avx2 — CAGOULE v3.1.0\n");
+    printf("  test_sbox_avx2 — CAGOULE v3.2.0\n");
     printf("══════════════════════════════════════════════════════\n");
 
 #ifdef __AVX2__

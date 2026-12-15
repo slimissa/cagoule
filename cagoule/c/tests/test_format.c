@@ -54,7 +54,7 @@ static void test_cgl1_constants(void) {
 }
 
 int main(void) {
-    puts("=== test_format CAGOULE v3.1.0 ===");
+    puts("=== test_format CAGOULE v3.2.0 ===");
     test_cgl1_constants();
     test_version_detection();
     printf("\n=== %ld passés / %ld échoués ===\n", g_pass, g_fail);

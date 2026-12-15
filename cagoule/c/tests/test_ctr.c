@@ -1,5 +1,5 @@
 /**
- * test_ctr.c — Suite de tests CTR Mode CAGOULE v3.1.0
+ * test_ctr.c — Suite de tests CTR Mode CAGOULE v3.2.0
  *
  * Suites :
  *   1. Keystream — unicité et propriétés du generateur
@@ -607,7 +607,7 @@ static void bench_ctr(void) {
  * Main
  * ════════════════════════════════════════════════════════════════════ */
 int main(void) {
-    puts("=== test_ctr CAGOULE v3.1.0 ===");
+    puts("=== test_ctr CAGOULE v3.2.0 ===");
 
     test_keystream_uniqueness();
     test_roundtrip_all_sizes();

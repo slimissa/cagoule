@@ -1,0 +1,53 @@
+# Item 9 -- verified against the real Item 7 CLI's --help output
+# (`cagoule --help`, `cagoule encrypt --help`): --input, --output,
+# --password-stdin all confirmed to match exactly. One thing that WAS
+# wrong and got fixed here: cagoule is a standalone static C binary
+# (Item 7), not part of the Python package -- `pip install cagoule`
+# (this file's first draft) would not actually provide the command.
+# Installed here via direct binary download instead; the download URL
+# below is still a placeholder pending an actual release process.
+#
+# Deliberately does NOT demonstrate --password [INSECURE] anywhere in
+# this file, per the roadmap's explicit requirement for Item 9.
+
+name: Encrypt release artifact with CAGOULE
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  encrypt-artifact:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install cagoule CLI
+        run: |
+          # cagoule is a standalone static C binary (Item 7), NOT part of
+          # the Python package -- `pip install cagoule` would install the
+          # library and provide no `cagoule` command at all. Download the
+          # static binary directly (placeholder URL -- replace once
+          # releases are published) or use the Docker image once Item 8
+          # is verified: docker pull quantos/cagoule:3.2.0
+          curl -fsSL -o /usr/local/bin/cagoule https://github.com/ORG/cagoule/releases/latest/download/cagoule-static
+          chmod +x /usr/local/bin/cagoule
+
+      - name: Encrypt artifact
+        env:
+          # GitHub Actions masks secret values in logs automatically --
+          # this is why --password-stdin (not a --password flag) matters:
+          # a CLI arg would still appear in any process listing captured
+          # by a debugging step, even with log masking in place.
+          CAGOULE_PASSWORD: ${{ secrets.CAGOULE_ARTIFACT_PASSWORD }}
+        run: |
+          echo -n "$CAGOULE_PASSWORD" | cagoule encrypt \
+            --password-stdin \
+            --input dist/release.tar.gz \
+            --output dist/release.tar.gz.cagoule
+
+      - name: Upload encrypted artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: encrypted-release
+          path: dist/release.tar.gz.cagoule

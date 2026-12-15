@@ -1,34 +1,37 @@
 /**
  * test_api_raw.c — Tests du wrapper cagoule_api.c (handle bulk, 0x02/0x03)
  * CAGOULE v3.1.0 — audit round 2, finding N4
+ * RETIRED v3.2.0, Item 1b : VERSION 0x03 n'a plus de chemin d'activation
+ * (roadmap Item 1 kill criterion déclenché — voir
+ * docs/item1_indcpa_proof_attempt_v1.md). Ce fichier a été mis à jour EN
+ * PLACE plutôt que supprimé, sur recommandation explicite : les anciens
+ * tests "0x03 round-trip correctement quand ouvert" n'ont plus de sens
+ * (0x03 ne s'ouvre plus jamais) et ont été remplacés par des tests
+ * "0x03 est refusé, dans tous les cas" — ce sont des tests de RÉGRESSION
+ * sur le retrait lui-même, pas de la documentation morte : s'ils
+ * échouent un jour, c'est que quelqu'un a rouvert 0x03 par accident.
  *
- * CONTEXTE : avant ce fichier, cagoule_api.c (chemin CagouleKeyHandle,
- * cagoule_derive_key / *_with_handle / *_with_handle_raw) n'avait AUCUNE
- * couverture de test au niveau C — ni ici, ni côté Python (aucun test
- * n'appelait CagouleKeyHandle via ctypes). C'est exactement le chemin où
- * C2 (réutilisation de clé Poly1305 sous handle partagé) est resté non
- * détecté pendant tout un cycle d'audit : deux revues successives ont
- * vérifié cipher_ctr_raw.py (Python) sans jamais tester l'équivalent C.
+ * CONTEXTE (historique, pré-retrait) : avant ce fichier, cagoule_api.c
+ * (chemin CagouleKeyHandle, cagoule_derive_key / *_with_handle /
+ * *_with_handle_raw) n'avait AUCUNE couverture de test au niveau C — ni
+ * ici, ni côté Python (aucun test n'appelait CagouleKeyHandle via
+ * ctypes). C'est exactement le chemin où C2 (réutilisation de clé
+ * Poly1305 sous handle partagé) est resté non détecté pendant tout un
+ * cycle d'audit : deux revues successives ont vérifié cipher_ctr_raw.py
+ * (Python) sans jamais tester l'équivalent C.
  *
- * Suites :
- *   1. Round-trip 0x02 (AEAD) — handle simple, un message
- *   2. Round-trip 0x03 (RAW) — handle simple, un message
- *   3. Rejet de forgerie inter-messages (régression C2) — un tag capturé
- *      sur un message ne doit jamais authentifier un autre message, même
- *      sous le même handle (c'est exactement le scénario qui exploitait
- *      la réutilisation de poly_key avant le correctif C2)
- *   4. Réutilisation de handle, N messages (le pattern qui a caché C2) —
- *      chiffre plusieurs messages sous le MÊME handle et vérifie que :
- *        (a) tous les round-trips restent corrects
- *        (b) msg_salt diffère à chaque message
- *        (c) le ciphertext algébrique interne (ct_alg, avant/sans couche
- *            ChaCha20 pour 0x03) ne se répète JAMAIS, empiriquement —
- *            c'est la propriété que cagoule_api.h documentait comme
- *            protégée par un label HKDF "_BULK" qui n'a en réalité jamais
- *            été implémenté (voir correctif de commentaire, audit round 2)
- *        (d) un tag capturé au message i échoue contre tout autre message
- *   5. Cas d'erreur — handle NULL, buffer trop petit, gate expérimental
- *      0x03 fermée, mot de passe incorrect, ciphertext altéré
+ * Suites (post-retrait) :
+ *   1. Round-trip 0x02 (AEAD) — handle simple, un message — INCHANGÉ
+ *   2. VERSION 0x03 refusé, tous les cas — remplace l'ancien round-trip
+ *   3. Rejet de forgerie inter-messages (régression C2), 0x02 uniquement
+ *      désormais — le sous-cas 0x03 est supprimé (rien à forger, 0x03 ne
+ *      produit plus de ciphertext), couvert à part par la Suite 2
+ *   4. Réutilisation de handle, N messages (le pattern qui a caché C2),
+ *      0x02 uniquement désormais — même raison qu'au-dessus
+ *   5. Cas d'erreur — handle NULL, buffer trop petit, mot de passe
+ *      incorrect, ciphertext altéré (0x02 uniquement pour les cas qui
+ *      avaient besoin d'un vrai ciphertext RAW ; le cas gate-fermée de
+ *      0x03 est désormais couvert par la Suite 2)
  *
  * Compile : gcc ... tests/test_api_raw.c -L. -lcagoule -o test_api_raw
  */
@@ -98,35 +101,66 @@ static void test_roundtrip_aead(void) {
 }
 
 /* ════════════════════════════════════════════════════════════════════
- * Suite 2 — Round-trip 0x03 (RAW)
+ * Suite 2 — VERSION 0x03 refusé, tous les cas (retrait v3.2.0, Item 1b)
+ *
+ * Remplace l'ancien "Round-trip 0x03 (RAW)". Ce n'est plus un test
+ * fonctionnel du pipeline 0x03 -- il n'y a plus de pipeline 0x03 à
+ * tester. C'est un test de régression sur le RETRAIT lui-même :
+ *   (a) encrypt refusé, allow_experimental=0
+ *   (b) encrypt refusé, allow_experimental=1 -- le cas qui aurait
+ *       auparavant réussi, donc le plus important des deux : prouve que
+ *       ce n'est plus un gate conditionnel mais un refus inconditionnel
+ *   (c) decrypt refusé, mêmes deux cas
+ *   (d) le refus arrive AVANT toute déréférence de pointeur -- handle,
+ *       pt, out tous NULL ne doit pas crasher, doit retourner
+ *       CAGOULE_API_ERR_RETIRED comme n'importe quel autre appel
+ *   (e) out_len (buffer capacity côté appelant) n'est jamais écrasé par
+ *       un appel refusé -- l'appelant garde sa valeur d'origine
  * ════════════════════════════════════════════════════════════════════ */
-static void test_roundtrip_raw(void) {
-    puts("  Suite 2 : Round-trip 0x03 (RAW, handle simple)");
+static void test_version_0x03_retired(void) {
+    puts("  Suite 2 : VERSION 0x03 refuse (retrait v3.2.0, Item 1b)");
 
     CagouleKeyHandle *h = cagoule_derive_key(PASSWORD, PASSWORD_LEN, SALT, sizeof(SALT));
     CHECK(h != NULL);
     if (!h) return;
 
-    const uint8_t pt[] = "Message de test pour le chemin RAW (0x03) via handle.";
+    const uint8_t pt[] = "Ce message ne devrait jamais etre chiffre en 0x03.";
     size_t pt_len = sizeof(pt) - 1;
 
-    size_t out_len = cagoule_api_encrypt_raw_out_len(pt_len);
-    uint8_t *ct = malloc(out_len);
-    size_t ct_len = out_len;
-    int ret = cagoule_encrypt_with_handle_raw(h, 1, pt, pt_len, ct, &ct_len);
-    CHECK_OK(ret);
-    CHECK_EQ(ct_len, out_len);
+    /* (a)+(b) encrypt : refuse quel que soit allow_experimental. */
+    for (int allow = 0; allow <= 1; allow++) {
+        size_t out_len = cagoule_api_encrypt_raw_out_len(pt_len);
+        uint8_t *ct = malloc(out_len);
+        size_t out_len_before = out_len;
+        int ret = cagoule_encrypt_with_handle_raw(h, allow, pt, pt_len, ct, &out_len);
+        CHECK_ERR(ret, CAGOULE_API_ERR_RETIRED);
+        CHECK_EQ(out_len, out_len_before);  /* (e) : *out_len inchange */
+        free(ct);
+    }
 
-    size_t pt_out_len = cagoule_api_decrypt_raw_out_len(ct_len);
-    uint8_t *pt_out = malloc(pt_out_len > 0 ? pt_out_len : 1);
-    size_t pt_out_len_actual = pt_out_len;
-    ret = cagoule_decrypt_with_handle_raw(h, 1, ct, ct_len, pt_out, &pt_out_len_actual);
-    CHECK_OK(ret);
-    CHECK_EQ(pt_out_len_actual, pt_len);
-    CHECK_MEM(pt_out, pt, pt_len);
+    /* (c) decrypt : refuse quel que soit allow_experimental, y compris
+     * sur un buffer qui n'est PAS un ciphertext 0x03 valide -- le refus
+     * doit arriver avant tout parsing du contenu. */
+    for (int allow = 0; allow <= 1; allow++) {
+        uint8_t fake_ct[64] = {0};
+        uint8_t out[64];
+        size_t out_len = sizeof(out);
+        size_t out_len_before = out_len;
+        int ret = cagoule_decrypt_with_handle_raw(h, allow, fake_ct, sizeof(fake_ct), out, &out_len);
+        CHECK_ERR(ret, CAGOULE_API_ERR_RETIRED);
+        CHECK_EQ(out_len, out_len_before);
+    }
 
-    free(ct);
-    free(pt_out);
+    /* (d) le refus precede toute deref -- handle/pt/out tous NULL. */
+    {
+        size_t out_len = 0;
+        int ret = cagoule_encrypt_with_handle_raw(NULL, 1, NULL, 0, NULL, &out_len);
+        CHECK_ERR(ret, CAGOULE_API_ERR_RETIRED);
+
+        ret = cagoule_decrypt_with_handle_raw(NULL, 1, NULL, 0, NULL, &out_len);
+        CHECK_ERR(ret, CAGOULE_API_ERR_RETIRED);
+    }
+
     cagoule_key_handle_free(h);
 }
 
@@ -150,51 +184,34 @@ static void test_cross_message_forgery_rejected(void) {
     CHECK(h != NULL);
     if (!h) return;
 
+    /* RETIRED v3.2.0, Item 1b : le sous-cas mode==0 (RAW/0x03) de cette
+     * suite est supprimé -- il n'y a plus de ciphertext 0x03 à produire
+     * pour tenter la forgerie. La Suite 2 (test_version_0x03_retired)
+     * couvre désormais 0x03 : encrypt/decrypt refusés inconditionnellement.
+     * 0x02 (AEAD) seul reste testé ici, inchangé. */
     const uint8_t ptA[] = "Message A - court";
     const uint8_t ptB[] = "Message B - une longueur differente pour varier";
 
-    for (int mode = 0; mode < 2; mode++) {  /* 0 = RAW (0x03), 1 = AEAD (0x02) */
-        size_t lenA, lenB;
-        uint8_t *ctA, *ctB;
-        int ret;
-
-        if (mode == 0) {
-            lenA = cagoule_api_encrypt_raw_out_len(sizeof(ptA) - 1);
-            lenB = cagoule_api_encrypt_raw_out_len(sizeof(ptB) - 1);
-            ctA = malloc(lenA); ctB = malloc(lenB);
-            size_t la = lenA, lb = lenB;
-            ret = cagoule_encrypt_with_handle_raw(h, 1, ptA, sizeof(ptA)-1, ctA, &la);
-            CHECK_OK(ret);
-            ret = cagoule_encrypt_with_handle_raw(h, 1, ptB, sizeof(ptB)-1, ctB, &lb);
-            CHECK_OK(ret);
-            lenA = la; lenB = lb;
-        } else {
-            lenA = cagoule_api_encrypt_out_len(sizeof(ptA) - 1);
-            lenB = cagoule_api_encrypt_out_len(sizeof(ptB) - 1);
-            ctA = malloc(lenA); ctB = malloc(lenB);
-            size_t la = lenA, lb = lenB;
-            ret = cagoule_encrypt_with_handle(h, ptA, sizeof(ptA)-1, ctA, &la);
-            CHECK_OK(ret);
-            ret = cagoule_encrypt_with_handle(h, ptB, sizeof(ptB)-1, ctB, &lb);
-            CHECK_OK(ret);
-            lenA = la; lenB = lb;
-        }
+    {
+        size_t lenA = cagoule_api_encrypt_out_len(sizeof(ptA) - 1);
+        size_t lenB = cagoule_api_encrypt_out_len(sizeof(ptB) - 1);
+        uint8_t *ctA = malloc(lenA), *ctB = malloc(lenB);
+        size_t la = lenA, lb = lenB;
+        int ret = cagoule_encrypt_with_handle(h, ptA, sizeof(ptA)-1, ctA, &la);
+        CHECK_OK(ret);
+        ret = cagoule_encrypt_with_handle(h, ptB, sizeof(ptB)-1, ctB, &lb);
+        CHECK_OK(ret);
+        lenA = la; lenB = lb;
 
         /* Swap: ciphertext de B avec le tag de A (16 derniers octets) */
         uint8_t *ctB_wrong_tag = malloc(lenB);
         memcpy(ctB_wrong_tag, ctB, lenB);
-        /* Le tag fait toujours 16 octets, en toute fin de buffer, quel
-         * que soit le mode (voir CAGOULE_API_OVERHEAD_*). */
         if (lenA >= 16 && lenB >= 16) {
             memcpy(ctB_wrong_tag + lenB - 16, ctA + lenA - 16, 16);
 
             uint8_t *out = malloc(lenB > 0 ? lenB : 1);
             size_t out_len = lenB;
-            if (mode == 0)
-                ret = cagoule_decrypt_with_handle_raw(h, 1, ctB_wrong_tag, lenB, out, &out_len);
-            else
-                ret = cagoule_decrypt_with_handle(h, ctB_wrong_tag, lenB, out, &out_len);
-
+            ret = cagoule_decrypt_with_handle(h, ctB_wrong_tag, lenB, out, &out_len);
             CHECK_ERR(ret, CAGOULE_API_ERR_AUTH);
             free(out);
         }
@@ -234,17 +251,16 @@ static void test_handle_reuse_multiple_messages(void) {
     const uint8_t pt[] = "Identical plaintext repeated across every message in the batch.";
     size_t pt_len = sizeof(pt) - 1;
 
-    for (int mode = 0; mode < 2; mode++) {  /* 0 = RAW, 1 = AEAD */
-        size_t ct_len = (mode == 0) ? cagoule_api_encrypt_raw_out_len(pt_len)
-                                     : cagoule_api_encrypt_out_len(pt_len);
+    /* RETIRED v3.2.0, Item 1b : mode RAW (0x03) supprimé de cette suite --
+     * voir Suite 2/3. AEAD (0x02) seul reste testé ici, inchangé. */
+    {
+        size_t ct_len = cagoule_api_encrypt_out_len(pt_len);
         uint8_t *cts[N_MESSAGES];
 
         for (int i = 0; i < N_MESSAGES; i++) {
             cts[i] = malloc(ct_len);
             size_t out_len = ct_len;
-            int ret = (mode == 0)
-                ? cagoule_encrypt_with_handle_raw(h, 1, pt, pt_len, cts[i], &out_len)
-                : cagoule_encrypt_with_handle(h, pt, pt_len, cts[i], &out_len);
+            int ret = cagoule_encrypt_with_handle(h, pt, pt_len, cts[i], &out_len);
             CHECK_OK(ret);
             CHECK_EQ(out_len, ct_len);
         }
@@ -263,13 +279,10 @@ static void test_handle_reuse_multiple_messages(void) {
 
         /* (a) round-trip correct pour chaque message individuellement. */
         for (int i = 0; i < N_MESSAGES; i++) {
-            size_t pt_out_len = (mode == 0) ? cagoule_api_decrypt_raw_out_len(ct_len)
-                                             : cagoule_api_decrypt_out_len(ct_len);
+            size_t pt_out_len = cagoule_api_decrypt_out_len(ct_len);
             uint8_t *pt_out = malloc(pt_out_len > 0 ? pt_out_len : 1);
             size_t out_len = pt_out_len;
-            int ret = (mode == 0)
-                ? cagoule_decrypt_with_handle_raw(h, 1, cts[i], ct_len, pt_out, &out_len)
-                : cagoule_decrypt_with_handle(h, cts[i], ct_len, pt_out, &out_len);
+            int ret = cagoule_decrypt_with_handle(h, cts[i], ct_len, pt_out, &out_len);
             CHECK_OK(ret);
             CHECK_EQ(out_len, pt_len);
             CHECK_MEM(pt_out, pt, pt_len);
@@ -288,9 +301,7 @@ static void test_handle_reuse_multiple_messages(void) {
 
                 uint8_t *out = malloc(ct_len > 0 ? ct_len : 1);
                 size_t out_len = ct_len;
-                int ret = (mode == 0)
-                    ? cagoule_decrypt_with_handle_raw(h, 1, forged, ct_len, out, &out_len)
-                    : cagoule_decrypt_with_handle(h, forged, ct_len, out, &out_len);
+                int ret = cagoule_decrypt_with_handle(h, forged, ct_len, out, &out_len);
                 CHECK_ERR(ret, CAGOULE_API_ERR_AUTH);
 
                 free(forged);
@@ -310,7 +321,13 @@ static void test_handle_reuse_multiple_messages(void) {
 static void test_error_cases(void) {
     puts("  Suite 5 : Cas d'erreur");
 
-    /* Gate expérimental fermée (allow_experimental=0) */
+    /* RETIRED v3.2.0, Item 1b : ce cas testait auparavant "gate fermée,
+     * allow_experimental=0 -> CAGOULE_API_ERR_EXPERIMENTAL_DISABLED".
+     * Ce code n'est plus jamais retourné en pratique (voir
+     * cagoule_api.c::experimental_gate_open, toujours 0 désormais) --
+     * le refus systématique est CAGOULE_API_ERR_RETIRED, testé
+     * exhaustivement par Suite 2 (test_version_0x03_retired). Conservé
+     * ici comme cas minimal supplémentaire plutôt que supprimé. */
     {
         CagouleKeyHandle *h = cagoule_derive_key(PASSWORD, PASSWORD_LEN, SALT, sizeof(SALT));
         CHECK(h != NULL);
@@ -319,7 +336,7 @@ static void test_error_cases(void) {
             uint8_t out[64];
             size_t out_len = sizeof(out);
             int ret = cagoule_encrypt_with_handle_raw(h, 0, pt, 1, out, &out_len);
-            CHECK_ERR(ret, CAGOULE_API_ERR_EXPERIMENTAL_DISABLED);
+            CHECK_ERR(ret, CAGOULE_API_ERR_RETIRED);
             cagoule_key_handle_free(h);
         }
     }
@@ -353,7 +370,10 @@ static void test_error_cases(void) {
         }
     }
 
-    /* Mauvais mot de passe -> échec d'authentification, pas de garbage silencieux */
+    /* Mauvais mot de passe -> échec d'authentification, pas de garbage
+     * silencieux. RETIRED v3.2.0, Item 1b : migré de RAW (0x03, qui ne
+     * produit plus de ciphertext du tout) vers AEAD (0x02) -- même
+     * propriété testée, chemin encore vivant. */
     {
         CagouleKeyHandle *h1 = cagoule_derive_key(PASSWORD, PASSWORD_LEN, SALT, sizeof(SALT));
         const uint8_t wrong_pw[] = "wrong_password_entirely";
@@ -362,15 +382,15 @@ static void test_error_cases(void) {
         CHECK(h2 != NULL);
         if (h1 && h2) {
             const uint8_t pt[] = "secret";
-            size_t ct_len = cagoule_api_encrypt_raw_out_len(sizeof(pt)-1);
+            size_t ct_len = cagoule_api_encrypt_out_len(sizeof(pt)-1);
             uint8_t *ct = malloc(ct_len);
             size_t out_len = ct_len;
-            int ret = cagoule_encrypt_with_handle_raw(h1, 1, pt, sizeof(pt)-1, ct, &out_len);
+            int ret = cagoule_encrypt_with_handle(h1, pt, sizeof(pt)-1, ct, &out_len);
             CHECK_OK(ret);
 
             uint8_t *pt_out = malloc(sizeof(pt));
             size_t pt_out_len = sizeof(pt);
-            ret = cagoule_decrypt_with_handle_raw(h2, 1, ct, out_len, pt_out, &pt_out_len);
+            ret = cagoule_decrypt_with_handle(h2, ct, out_len, pt_out, &pt_out_len);
             CHECK_ERR(ret, CAGOULE_API_ERR_AUTH);
 
             free(ct);
@@ -481,7 +501,7 @@ static void test_all_mersenne_primes(void) {
 
 /* ── Suite 7 : zero-length plaintext ──────────────────────────────────── */
 static void test_zero_length_plaintext(void) {
-    puts("  Suite 7 : zero-length plaintext (AEAD and RAW)");
+    puts("  Suite 7 : zero-length plaintext (AEAD; RAW retirement edge case)");
 
     /* NOTE : cagoule_encrypt_with_handle*() rejette pt==NULL sans condition
      * (voir cagoule_api.c : "if (!handle || !pt || ...) return ERR_NULL"),
@@ -517,24 +537,16 @@ static void test_zero_length_plaintext(void) {
         free(ct);
     }
 
-    /* RAW (0x03): same property. */
+    /* RETIRED v3.2.0, Item 1b : RAW (0x03) refusé même pour un plaintext
+     * de longueur nulle -- le refus ne dépend d'aucune propriété du
+     * plaintext, un cas dégénéré vaut la peine d'être vérifié à part. */
     {
         size_t ct_len = cagoule_api_encrypt_raw_out_len(0);
         CHECK(ct_len > 0);
         uint8_t *ct = malloc(ct_len);
         size_t out_len = ct_len;
         int ret = cagoule_encrypt_with_handle_raw(h, 1, dummy, 0, ct, &out_len);
-        CHECK_OK(ret);
-        CHECK(out_len == ct_len);
-
-        size_t pt_cap = cagoule_api_decrypt_raw_out_len(out_len);
-        CHECK(pt_cap == 0);
-        uint8_t pt_out[1];
-        size_t pt_out_len = sizeof(pt_out);
-        ret = cagoule_decrypt_with_handle_raw(h, 1, ct, out_len, pt_out, &pt_out_len);
-        CHECK_OK(ret);
-        CHECK(pt_out_len == 0);
-
+        CHECK_ERR(ret, CAGOULE_API_ERR_RETIRED);
         free(ct);
     }
 
@@ -624,20 +636,19 @@ static void test_buffer_boundary_edge_cases(void) {
  * Main
  * ════════════════════════════════════════════════════════════════════ */
 int main(void) {
-    puts("=== test_api_raw CAGOULE v3.1.0 (cagoule_api.c handle bulk) ===");
+    puts("=== test_api_raw CAGOULE v3.2.0 (cagoule_api.c handle bulk) ===");
+    puts("    VERSION 0x03 RETIRED (Item 1b) -- see Suite 2");
 
+    /* RETIRED v3.2.0, Item 1b : cette variable d'environnement n'a plus
+     * aucun effet (cagoule_api.c ne la lit plus du tout). Conservée par
+     * inertie documentaire uniquement -- pas retirée pour éviter de
+     * suggérer par omission qu'elle importe encore ailleurs. */
     setenv("CAGOULE_EXPERIMENTAL_NO_AEAD", "1", 1);
 
     test_roundtrip_aead();
-    test_roundtrip_raw();
+    test_version_0x03_retired();
     test_cross_message_forgery_rejected();
     test_handle_reuse_multiple_messages();
-
-    /* Suite 5 a besoin de la gate FERMÉE pour son premier cas -- on la
-     * rouvre juste avant pour le reste du test, puis on la referme
-     * explicitement pour le premier cas via allow_experimental=0 (ce
-     * paramètre prime sur la variable d'environnement, donc l'ordre
-     * ici n'a pas d'importance -- laissé explicite pour la lisibilité). */
     test_error_cases();
     test_all_mersenne_primes();
     test_zero_length_plaintext();

@@ -35,7 +35,7 @@ FAST_KW   = {"fast_mode": True}   # KDF rapide pour les tests
 
 # ── Version ─────────────────────────────────────────────────────────────
 def test_version():
-    assert __version__ == "3.1.0"
+    assert __version__ == "3.2.0"
 
 
 # ── encrypt() défaut → CTR (VERSION 0x02) ───────────────────────────────

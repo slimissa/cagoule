@@ -2,6 +2,419 @@
 
 ---
 
+## v3.2.0 — KAT Vector Version Verification — 2026-08-31
+
+`cagoule/kat_vectors.json` and `tests/kat_omega_vectors.json` still carry
+`"version": "3.1.0"`. Checked against a clean v3.2.0 rebuild via
+`regenerate_kat.py --all --check`: both vector sets report **existing
+vectors valid**, byte-for-byte, against the current library — `libcagoule.so`
+rebuilt from a clean tree reproduces every stored ciphertext, SHA-256, and
+round-key value exactly. Nothing in v3.2.0's scope (unified C API, streaming
+API, CLI, `decrypt_into`/`mlock`, key-wrap API, the WASM include-guard fix,
+the Python wrapper overhead fix, VERSION 0x03 retirement) touches the KDF,
+matrix, S-box, or round-key derivation these vectors exercise.
+
+**Decision: the `"version"` field is left at `3.1.0` intentionally, not
+bumped to `3.2.0`.** Reading the allowlist in `tests/test_kat.py::test_version`
+confirms this is the established convention — it lists one entry per
+KAT *regeneration* (`2.0`, `2.1.0`, `2.2.0`, `2.3.0`, `2.4.0`, `2.5.0`,
+`3.0.0`, `3.1.0`), not one entry per library release. Several past releases
+between those tags never got a new KAT entry either, precisely because
+nothing changed that would produce different vectors. Bumping the version
+field on every release regardless of whether the underlying values changed
+would make the field noise instead of signal. `test_kat.py`'s allowlist
+correctly does not list `3.2.0` for the same reason: no new generation
+happened at that version, so there is nothing to add.
+
+If a future change ever touches the algebraic core and requires new
+vectors: regenerate with `regenerate_kat.py --all` (not `--check`), update
+both JSON files' `version` field to match, and add that version string to
+`test_kat.py`'s allowlist in the same commit — the three must move together.
+
+---
+
+## v3.2.0 — WASM Real-emcc Compile Fix — 2026-08-22
+
+The sandboxed environment this integration was originally built in
+cannot reach the real Emscripten toolchain (confirmed by directly
+attempting the install: `emsdk` clones fine over `github.com`, but the
+actual toolchain binaries 403 from `storage.googleapis.com`, outside the
+sandbox's allowed network domains). A real `emcc` run on different
+hardware caught what native-only verification structurally could not.
+
+**Found:** `cagoule_matrix.c` (compiled for both native and WASM targets)
+had an *unconditional* `#include <openssl/crypto.h>` and one
+`OPENSSL_cleanse()` call in `cagoule_matrix_free()` — no
+`__EMSCRIPTEN__` guard at all, unlike every other WASM-facing file.
+Emscripten ships no libcrypto port, so this fails immediately at the
+real compile step. This is a real gap in the earlier "verify every
+SRCS_WASM file" pass — that pass checked for the pattern (OpenSSL
+includes) but this specific file's `#include` was missed.
+
+**Also found, not previously flagged, while doing the requested
+per-file audit:** `src/cagoule_kdf.c` (Argon2id + OpenSSL HMAC,
+*unconditional*, no `__EMSCRIPTEN__` guard at all) and
+`src/cagoule_params.c` (OpenSSL, same) were both listed in `SRCS_WASM`
+despite nothing in the actual WASM product (`wasm/cagoule_wasm.c`,
+`cagoule_omega_wasm.c`) ever calling into either — confirmed via grep,
+zero references. These were carried over by mistake from
+`test_wasm_cross_validation`'s build rule (which genuinely needs
+`cagoule_params_derive()` for its native-reference comparison — that
+rule is unaffected). Removed from `SRCS_WASM` entirely rather than made
+portable, since portability work on unused files is pointless and the
+files themselves (Argon2id specifically) have no business in a build
+where k_master arrives pre-derived from JS in the first place.
+
+**Fixed:** `cagoule_matrix.c`'s OpenSSL include and cleanse call are now
+guarded by the same `#ifndef __EMSCRIPTEN__` pattern already established
+in `cagoule_omega_wasm.c`, with a portable volatile-write fallback
+(identical idiom to the one already used there — not a new pattern).
+Native builds are unaffected (still real `OPENSSL_cleanse`, verified via
+full `make tests` rebuild, 17/17 unchanged). One additional bug caught
+by the fix's own compile check: the new portable-zero helper used
+`uint8_t` before `<stdint.h>` was in scope at that point in the file —
+fixed by adding the include explicitly rather than relying on transitive
+inclusion order.
+
+**Verification, and an explicit limit on what it proves:** real `emcc`
+still isn't reachable from this sandbox — that hasn't changed. What was
+verified here: (1) the exact new, leaner `SRCS_WASM` file set compiles
+cleanly under `gcc -D__EMSCRIPTEN__`, forcing every `#ifndef
+__EMSCRIPTEN__` branch to the WASM side; (2) `nm -u` on the resulting
+object files shows zero undefined references to any OpenSSL or Argon2
+symbol; (3) the set links as a shared object with zero `libcrypto`/
+`libargon2` dependency (`ldd` shows only `libm`/`libc`); (4) loaded that
+shared object at runtime via `dlopen()` and called
+`cagoule_wasm_encrypt()` through it, producing output **byte-identical**
+to the native reference path for the same inputs. This is a native
+x86_64 build with the WASM preprocessor branches forced on, not real
+wasm32 codegen — it cannot catch anything Emscripten-target-specific
+(actual wasm32 ABI issues, linker script problems, `EXPORTED_FUNCTIONS`
+name-mangling mismatches). Full suite otherwise unaffected: 17/17 C,
+687/12 Python.
+
+
+
+**Roadmap Item 1's kill criterion fired.** The IND-CPA proof attempt for
+CAGOULE's algebraic layer standing alone (no ChaCha20-Poly1305) did not
+converge. Full analysis: `docs/item1_indcpa_proof_attempt_v1.md`
+(proof-attempt skeleton, week-0/1 deliverable) and
+`docs/item1b_security_margin.md` (security-margin document, differential/
+Gröbner-basis scoping). Summary of why:
+
+- Single algebraic round per block — no iterated construction, and no
+  block cipher achieves PRF security at one round regardless of S-box
+  quality.
+- The S-box round function `f(x,rk) = x·rk mod P32_PRIME` is, provably
+  (not approximately), a group homomorphism under multiplicative
+  difference — `f(c·x,rk) = c·f(x,rk)` with probability exactly 1 for
+  any nonzero `c`. This is the precise version of the previously-known
+  "degree ~1" finding: not a low-degree estimate, an exact algebraic
+  identity, confirmed both analytically and empirically (20,000/20,000
+  sampled pairs) in this session.
+- Round-key reuse period is 64 blocks (`NUM_ROUND_KEYS`, unchanged), which
+  is exploitable in CTR mode's known-input setting given how much of the
+  construction is linear or near-linear.
+- No existing hardness assumption (DDH, LWE, RSA, discrete log) models
+  this specific composition of modular linear algebra and
+  multiplicative-Feistel.
+
+**VERSION 0x03 (CGL1, Poly1305-only, no ChaCha20) is retired, effective
+this release. There is no opt-in path — `allow_experimental=True` and
+`CAGOULE_EXPERIMENTAL_NO_AEAD=1` are both now ignored everywhere they
+previously gated behavior:**
+
+- `cagoule.cipher_ctr_raw.encrypt_ctr_raw()` / `decrypt_ctr_raw()` raise
+  `Version0x03RetiredError` (subclass of `ExperimentalModeError`, so
+  existing `except ExperimentalModeError` call sites keep working)
+  unconditionally, before any type validation.
+- `cagoule_encrypt_with_handle_raw()` / `cagoule_decrypt_with_handle_raw()`
+  (C API) return the new `CAGOULE_API_ERR_RETIRED` unconditionally, before
+  any pointer dereference — a NULL handle/pt/out is safe to pass and
+  still returns cleanly.
+- `cagoule_stream_init()` / `cagoule_stream_init_from_salt()` now always
+  produce a VERSION 0x02 (AEAD) session; the pre-existing silent fallback
+  behavior (v3.1.0 Findings 3/4 — `allow_experimental=True` without the
+  env var already fell back to AEAD rather than erroring) is now
+  permanent regardless of the env var too.
+- Implementations are gated, not deleted, in the C layer
+  (`cagoule_encrypt_with_handle_raw`/`_decrypt_...`): unreachable now, but
+  left in place in case a future multi-round design (working name
+  pending — previously "HADES," renamed per Item 12's related-work
+  section due to a collision with the established HADES design strategy
+  in the Poseidon/Starkad literature) needs the plumbing. The Python `cipher_ctr_raw.py` module is likewise
+  left in place with its gate function replaced.
+
+**Tests:** the ~30 existing v0x03 tests (C: `test_api_raw.c`, Python:
+`test_ctr_raw_api.py`) were rewritten in place, not deleted, per explicit
+decision to keep them as permanent regression tests — they now assert
+retirement is *enforced*, not merely documented, including the
+previously-succeeding case (`allow_experimental=True` + env var both set)
+which is the single most important regression to keep. C: 210 assertions,
+0 failed. Python: 11 tests, 0 failed (down from 46 collected — the removed
+cases were exclusively ones that required 0x03 to actually run, e.g. a
+21-way size-parametrized roundtrip and a ciphertext-parity check against
+0x02, which have no equivalent once 0x03 never produces output).
+
+Full test suite after retirement: 16/16 C binaries passing, 687 Python
+tests passing / 12 skipped (down from 722/12 — same accounting as above,
+concentrated in the rewritten file).
+
+**Not in this release:** re-numbering `pyproject.toml`'s version (still
+reads `3.0.1`, a pre-existing drift from `cagoule/__version__.py`'s
+`3.1.0` — found during Item 0b, out of scope there, still out of scope
+here, flagging again since it should get fixed alongside whatever release
+process ships this).
+
+---
+
+## v3.2.0 — Python Wrapper Overhead Root Cause (Item 0) — 2026-08-17
+
+**Root cause found and fixed within this release's scope — roadmap Item
+0's week-2 decision point resolved as (a), not (b).** Profiled
+`encrypt_ctr()` end-to-end with `cProfile` against pre-derived
+`CagouleParams` (Argon2id cost excluded, per Item 0's own guidance not to
+re-litigate the already-ruled-out ctypes-marshaling hypothesis). Finding:
+`cagoule/_binding.py::c_uint8_to_bytes()` — `bytes(arr[:n])` on a ctypes
+primitive array — accounted for **58% of total wall time** in a 1 MB
+`encrypt_ctr()` call, more than the actual C cipher invocation. Root
+cause: `arr[:n]` on a ctypes `c_uint8` array does not perform a bulk
+memcpy — it builds a Python list of `n` individually-boxed `int` objects
+first, which `bytes()` then consumes. Measured directly: 32.8 ms/call
+(1 MB buffer) vs 0.08 ms/call for `ctypes.string_at(ctypes.addressof(arr),
+n)`, a ~410x difference on this specific operation, output verified
+byte-identical before the change was made.
+
+Fixed at the single shared implementation (6 call sites across
+`cipher_ctr.py`, `cipher.py`, `_binding.py` all benefit automatically).
+Full test suite unaffected: 687 passed / 12 skipped, unchanged.
+
+**Measured end-to-end impact, same sandbox before/after via
+`scripts/bench_pinned.sh`:** Python e2e throughput 18.13 → 41.52 MB/s;
+Python-vs-C overhead ~60% → ~21%. These are sandbox-VM figures (governor/
+Turbo uncontrolled — see Item 0b's acceptance-bar warning) so the
+*absolute* post-fix number should be re-measured on real pinned hardware
+before citing it in the ePrint paper, but the *relative* improvement from
+this specific fix is a same-environment, same-CPU-state comparison and
+is not sensitive to that caveat the way absolute throughput is.
+
+**Also fixed in this pass, found while re-running `scripts/bench_pinned.sh`
+against a real-hardware submission:**
+- `IS_VM` detection in `scripts/bench_pinned.sh` produced `nonenone` on
+  bare metal (`systemd-detect-virt` prints `none` and exits nonzero by
+  design on bare metal — a `cmd || echo none` pattern ran both branches
+  and concatenated their output). A prior fix attempt (stripping
+  newlines) could not have worked, since the bug was two writers, not a
+  stray separator. Fixed by checking stdout emptiness directly instead of
+  exit code.
+- The C-leg statistics (mean/median/min/max) in `bench_pinned.sh`'s
+  Markdown output rendered with comma decimals (`38,73`) instead of
+  periods (`20.52`, from the Python leg) on at least one real-hardware
+  run — a locale-dependent `awk printf "%.2f"` behavior (gawk respects
+  `LC_NUMERIC`; this project's own sandbox uses `mawk`, which doesn't,
+  which is why this was never caught here). Fixed by pinning
+  `LC_NUMERIC=C LC_ALL=C` on both `awk` invocations.
+- The Python e2e leg still called `encrypt_ctr()` without pre-derived
+  `CagouleParams` in an earlier revision of this script, re-running
+  Argon2id (t=3, m=64MB, ~100ms+) inside every timed call — this
+  dominated the measurement and produced throughput figures an order of
+  magnitude too low (~5 MB/s class). Fixed by deriving `CagouleParams`
+  once outside the timed loop, matching how `encrypt_ctr()`'s own
+  production callers use it across multiple messages.
+
+---
+
+## v3.2.0 — CLI Binary (Item 7) — 2026-08-17
+
+Thin CLI wrapper over `cagoule_api.c`/`cagoule_stream.c` — no new
+cryptographic logic, every encrypt/decrypt/derive call is a direct call
+into the already-audited unified C API. Subcommands: `encrypt`,
+`decrypt`, `inspect`, `stream-encrypt`. `decrypt` auto-detects
+mono-message (`CGL1`) vs stream (`CGLS`, a CLI-invented file framing —
+session salt + chunk size header + length-prefixed chunks, since the
+streaming API itself has no file format of its own) by magic bytes;
+there is no separate `stream-decrypt` subcommand — a design choice, not
+something the roadmap specified.
+
+Password input: `--password-stdin` (rejects a TTY), `--password-prompt`
+(no-echo via termios, rejects a non-TTY), `--password VALUE` (marked
+`[INSECURE]` in `--help`, not hidden). The insecure flag's exposure claim
+was verified directly, not just asserted: captured `ps -p <pid> -o args`
+mid-run and confirmed the password is plaintext-visible in the process
+argument list for the command's lifetime.
+
+Two Makefile targets: `cagoule` (dynamic, links `libcagoule.so`) and
+`cagoule-static` (statically linked, zero runtime dependencies — `ldd`
+reports "not a dynamic executable"). `cagoule` uses `$ORIGIN` for its
+rpath rather than the bare `.` the existing `test_*` binaries use — see
+Item 0b's `nonenone`/rpath entry above for what goes wrong with the
+latter once a binary needs to run from somewhere other than
+`cagoule/c/`; confirmed working from an arbitrary CWD with no
+`LD_LIBRARY_PATH` set.
+
+**Sizing (this build host: Ubuntu x86_64, glibc):** `cagoule-static`
+stripped = **5.38 MB**, under the 10MB target Item 8 needs. Built against
+**glibc**, not the musl this project's actual Alpine target (Item 8)
+ships — static-linking OpenSSL against glibc produces expected NSS
+linker warnings (`dlopen`/`getaddrinfo`/`gethostbyname`), harmless here
+since this CLI never touches DNS/hostname resolution, but musl doesn't
+have this complication at all and is a meaningfully different build
+target. **Not yet built or measured on musl/Alpine** — do the real Item
+8 verification there before trusting this glibc number as representative.
+
+Full round-trip tested for all four subcommands: encrypt/decrypt/inspect
+(mono-message), stream-encrypt/decrypt at both default (65536B) and small
+(4096B, forcing many chunks) chunk sizes, empty-file edge case, wrong-
+password rejection (exit 3, no output file written), tampered-ciphertext
+rejection, missing-required-argument handling (exit 1),
+`--password-prompt`-on-non-TTY and `--password-stdin`-on-TTY rejection
+(both exit 1 with a clear message rather than hanging or misbehaving).
+Full existing test suite unaffected: 16/16 C binaries, 687/12 Python —
+the new `cagoule`/`cagoule-static` Makefile targets are additive and not
+part of the `tests` target's dependency chain.
+
+---
+
+## v3.2.0 — Constant-Time Evidence (Items 6, 6b) — 2026-08-17
+
+**Item 6 (primitive-level dudect):** ran the existing `test_constant_time.c`
+harness (`make test-ct`) three times. Calibration clean each time
+(t=1.00/0.03/1.73). 10/16 isolated arithmetic microbenchmarks
+(`mulmod_mersenne64x4`, `mulmod64x4`) showed apparent leaks — but *which*
+specific primes flagged changed on every single run, which a genuine
+hardware-level leak would not do. Built and ran an interleaved-measurement
+variant to rule out sequential-block thermal drift as the cause; it
+didn't resolve the instability either. The one test that stayed clean
+across all three runs and both harness variants: full CTR keystream
+generation (the operation that actually executes during real encryption,
+not an isolated single-operation microbenchmark) — 0/4 primes leaking,
+every time. Per the roadmap's own decision rule, this is a confirmed
+measurement artifact, not a confirmed leak — documented honestly in
+SECURITY.md §7.1b rather than rounded up to either "safe" or "Blocker."
+Two flat "the C layer is constant-time" assertions elsewhere in
+SECURITY.md (§1, §5.2) were corrected to reflect that this was
+design-intent-only until this pass, not previously-confirmed fact. Real
+re-measurement on Item 0b's pinned hardware is the actual next step, not
+done here.
+
+**Item 6b (wrapper-level dudect):** new `scripts/wrapper_dudect.py`,
+interleaved fixed-vs-random-payload measurement of `encrypt_ctr()`
+end-to-end. Item 0's automatic Blocker-promotion trigger did not fire
+(that profiling found fixed overhead, not data-dependent timing), so this
+ran as a normal-priority item. Three runs: t = -1.23, 0.66, -1.05 — clean
+and, unlike Item 6's primitive-level results, stable in both sign and
+magnitude across runs. Documented in SECURITY.md §7.1c.
+
+Also found and fixed in passing: a stale `cagoule/libcagoule.so` (build
+artifact, wrong mtime) was triggering `_binding.py`'s existing
+mismatch-detection warning on every import. Removed — not a recurrence of
+the §6.1b bug that warning exists to catch, just leftover build output
+that should have been gitignored.
+
+---
+
+## v3.2.0 — decrypt_into + mlock (Item 10) — 2026-08-17
+
+**Correction to the roadmap's own framing, found before implementing:**
+`cagoule_decrypt_with_handle()` already wrote final plaintext directly to
+the caller's buffer — it never heap-allocated plaintext in the first
+place. Item 10's stated goal ("caller-owned output buffer, no allocation
+inside the library for the plaintext") was already half-true. The one
+remaining internal allocation was for *intermediate* ciphertext
+(post-ChaCha20, pre-algebraic-CTR), correctly cleansed before free, not
+final plaintext.
+
+Given that, implemented two genuinely new things:
+
+- **`cagoule_key_handle_lock()`/`unlock()`** — `mlock()`/`munlock()`
+  wrapping the handle's full `CagouleDerivedParams` (embedded by value,
+  one allocation, so `sizeof(*handle)` covers everything). New error
+  code `CAGOULE_API_ERR_MLOCK` (-10) for the documented Linux failure
+  modes (RLIMIT_MEMLOCK, missing CAP_IPC_LOCK). **Verified working, not
+  just non-erroring:** read `/proc/<pid>/status`'s `VmLck` field directly
+  in-process before/after — 0kB → 4kB → 0kB, confirming real memory got
+  pinned and released, not a silent no-op.
+- **`cagoule_decrypt_into()`** — same contract as
+  `cagoule_decrypt_with_handle()`, plus: for messages up to
+  `CAGOULE_DECRYPT_INTO_STACK_THRESHOLD` (8192 bytes), the intermediate
+  ciphertext buffer is stack-allocated instead of heap-allocated,
+  eliminating the heap allocator from the picture entirely for typical
+  small messages, not just for the final plaintext. Falls back to the
+  existing heap-allocate-and-cleanse behavior above the threshold, for
+  the same reason `cagoule_decrypt_with_handle()` does it that way —
+  unbounded stack allocation for arbitrary input size is its own risk.
+
+Tested: stack path, heap-fallback path (5000 bytes over threshold),
+exact-threshold boundary, wrong-password rejection, buffer-too-small
+rejection, and a direct byte-for-byte cross-check against
+`cagoule_decrypt_with_handle()`'s output on the same input — 15/15
+checks passed. Full existing suite unaffected: 16/16 C, 687/12 Python.
+
+---
+
+## v3.2.0 — Key-Wrap API (Item 11) — 2026-08-17
+
+Spec reviewed and approved (`docs/item11_keywrap_spec.md`) before any
+code was written, per explicit instruction — same scrutiny standard as
+the v3.0.1 CTR IV fix and v3.1.0 Poly1305 key-reuse fix, both of which
+were real production bugs in exactly this class of nonce/key handling.
+
+**A real construction bug was found and fixed during implementation, not
+during review — reported immediately rather than patched silently.** The
+reviewed spec's wire format omitted the nonce field, reasoning the
+receiver could recompute it. Wrong: the nonce is derived *from* the
+plaintext, which is exactly what `unwrap` is trying to recover —
+circular. Every real SIV construction transmits the synthetic IV for
+exactly this reason. Fixed: wire format now includes the 12-byte nonce.
+`unwrap` decrypts with the transmitted nonce, then re-derives the
+expected nonce from the recovered plaintext and verifies a match via
+`CRYPTO_memcmp` — a consistency check on the deterministic scheme, not
+an independent security mechanism (ChaCha20-Poly1305's own tag already
+provides authenticity regardless of nonce origin).
+
+**Reviewed decisions, all implemented as specified:**
+- `k_wrap = HKDF(k_master, "CAGOULE_WRAP_KEY", 32)`, not tied to
+  `CagouleKeyHandle` — raw 64-byte `master_key` parameter.
+- `nonce = HKDF(k_master, "CAGOULE_WRAP_NONCE" || key_id || plaintext, 12)`,
+  with an added 1-byte length-prefix on `key_id` (found during spec
+  writing, not part of the original decision) closing a concatenation-
+  ambiguity gap — without it, `key_id="AB",plaintext="CD"` and
+  `key_id="A",plaintext="BCD"` would derive the same nonce.
+- No AAD parameter on the AEAD call; `key_id` (optional, ≤32 bytes,
+  defaults to empty) affects nonce derivation only.
+- Required security argument for substituting HKDF-Expand (HMAC-based)
+  for RFC 5297's CMAC-based S2V — five-step argument in the spec,
+  citations verified via search rather than memory: Rogaway & Shrimpton
+  (EUROCRYPT 2006) define DAE/SIV security generically over "a PRF," not
+  CMAC-specifically; HMAC has an independent PRF-security proof at least
+  as strong as CMAC's (Bellare, CRYPTO 2006, removing even the
+  collision-resistance dependency the original 1996 proof needed); for a
+  12-byte output, `cagoule_kdf.c`'s `hkdf_expand()` reduces to exactly
+  one truncated HMAC-SHA256 call, verified directly against source, not
+  assumed.
+
+`CAGOULE_WRAP_KEY_MAX_LEN` = 64 bytes, hard limit — this is not a
+general-purpose `encrypt()`. New functions `cagoule_wrap_key()`/
+`cagoule_unwrap_key()`, new error path reuses existing
+`CAGOULE_API_ERR_AUTH`/`_SIZE`/`_FORMAT`/`_NULL`/`_KDF` codes, no new
+error codes needed.
+
+Tested: 24 checks — basic round-trip, determinism (re-wrapping the same
+key produces byte-identical output, the intended SIV property),
+different keys produce different output, `key_id` domain separation
+(different `key_id` → different ciphertext; wrong or missing `key_id` at
+unwrap → `CAGOULE_API_ERR_AUTH`), wrong `master_key` rejected, tampered
+ciphertext rejected, **tampered nonce specifically rejected** (the new
+field), boundary sizes (1-byte and 64-byte keys succeed, 0-byte and
+65-byte keys rejected; 32-byte `key_id` succeeds, 33-byte rejected),
+malformed wire format rejected, undersized output buffer rejected.
+Re-ran under AddressSanitizer after a plain build crashed — root cause
+was an undersized buffer in the *test harness* (64 bytes for a 65-byte
+value), not the library; confirmed clean under ASan after fixing the
+test. Full suite unaffected: 16/16 C, 687/12 Python.
+
+---
+
 ## v3.1.0 — Feature Release + Post-Release Audit (2026-07-16)
 
 v3.1.0 adds the unified C API (`cagoule_api.c`), the streaming API with

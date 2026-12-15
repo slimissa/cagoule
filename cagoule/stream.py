@@ -1,6 +1,6 @@
 """
 cagoule/stream.py — Wrapper Python pour l'API de chiffrement en flux
-CAGOULE v3.1.0 (cagoule_stream.c, Feature 4).
+CAGOULE v3.2.0 (cagoule_stream.c, Feature 4).
 
 v3.1.0 release audit, tâche 2 : avant ce fichier, l'API C de streaming
 n'avait AUCUN binding Python -- seul test_stream.c (C) l'exerçait.
@@ -10,7 +10,7 @@ chunk -- ça n'exerçait jamais le vrai chemin C ci-dessous (MAC
 indépendant par chunk, AAD lié à la session). Ce fichier ferme cet
 écart.
 
-⚠️  C-API only pour v3.1.0 (roadmap §4) : il n'y a PAS de VERSION byte
+⚠️  C-API only pour v3.2.0 (roadmap §4) : il n'y a PAS de VERSION byte
 CGL1 dédié pour le format streaming. Le wire format par chunk est
 documenté dans cagoule_stream.h -- l'appelant (Python ou autre) est
 responsable du framing/persistance entre chunks (writer les chunks
@@ -28,18 +28,16 @@ Usage :
         pt1 = dec.decrypt(ct1)
         pt2 = dec.decrypt(ct2)
 
-Mode expérimental (0x03, Poly1305 seul) : passer allow_experimental=True
-ET définir CAGOULE_EXPERIMENTAL_NO_AEAD=1 dans l'environnement -- comme
-cipher_ctr_raw.py. DIFFÉRENCE IMPORTANTE avec cipher_ctr_raw.py : le C
-(cagoule_stream.c) ne lève PAS d'erreur si allow_experimental=True sans
-la variable d'environnement -- il retombe SILENCIEUSEMENT en mode sûr
-AEAD 0x02 à la place (choix délibéré, voir cagoule_api.h/cagoule_stream.h
-pour le détail de l'audit qui a validé ce comportement). Ce wrapper ne
-réplique PAS le hard-fail Python de cipher_ctr_raw.py::_check_experimental_gate
--- ajouter une politique de sécurité qui n'existe pas côté C serait sortir
-du périmètre "bindings et détection uniquement" de cette tâche. Si un
-hard-fail Python est souhaité pour le streaming, c'est un changement de
-comportement à traiter (et auditer) séparément, pas un simple binding.
+RETIRED (v3.2.0, Item 1b) — mode expérimental (0x03, Poly1305 seul) :
+allow_experimental=True + CAGOULE_EXPERIMENTAL_NO_AEAD=1 n'a plus AUCUN
+effet. cagoule_stream_init()/cagoule_stream_init_from_salt() (C) forcent
+désormais experimental=0 inconditionnellement -- voir
+docs/item1_indcpa_proof_attempt_v1.md pour le raisonnement (roadmap Item 1
+kill criterion déclenché). Ce chemin retombait déjà silencieusement en
+mode sûr AEAD 0x02 quand le gate n'était pas ouvert (Finding 3, v3.1.0) ;
+le retrait consiste à ne plus jamais ouvrir ce gate. allow_experimental
+reste un paramètre accepté par ce wrapper (compat d'appel) mais n'a plus
+d'effet observable -- toute session est désormais AEAD 0x02, point final.
 """
 
 from __future__ import annotations
@@ -124,7 +122,7 @@ class CagouleStreamCtx:
         if not (CAGOULE_C_AVAILABLE and _HAS_STREAM_API):
             raise RuntimeError(
                 "cagoule_stream_* not available in this libcagoule.so build "
-                "(streaming is a C-API-only v3.1.0 feature -- see cagoule/stream.py)"
+                "(streaming is a C-API-only v3.2.0 feature -- see cagoule/stream.py)"
             )
         # bytes_to_c_uint8(b"") produit un tableau de taille 0 -> pointeur
         # non-NULL valide (cohérent avec c_encrypt_v3/c_decrypt_v3

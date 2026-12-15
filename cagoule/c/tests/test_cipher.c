@@ -468,7 +468,7 @@ static void bench_1mb(void) {
 /* ── Main ─────────────────────────────────────────────────────────── */
 int main(void) {
     printf("══════════════════════════════════════════\n");
-    printf("  CAGOULE v3.1.0 — test_cipher.c\n");
+    printf("  CAGOULE v3.2.0 — test_cipher.c\n");
     printf("══════════════════════════════════════════\n");
 
     setup();

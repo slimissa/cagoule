@@ -12,17 +12,35 @@ document only covers the calling contract.
 
 1. **Mono-message** (`cagoule_encrypt_v3` / `cagoule_decrypt_v3`): derive,
    encrypt/decrypt, and discard the key in one call. Simplest, but pays
-   the full Argon2id cost (~114 ms default params) per message.
+   the full Argon2id cost (~114 ms default params) per message. **This is
+   KAT/testing infrastructure** — the same functions `cagoule-bench` calls
+   and the KAT vector tests validate against — not a lower-ceremony
+   alternative to the bulk path for applications encrypting more than a
+   handful of messages. Already exported publicly; this note documents
+   the distinction, it does not change the export (roadmap Item 5).
 2. **Bulk / handle-based** (`cagoule_derive_key` + `*_with_handle*`):
    derive once, amortize the Argon2id cost across N messages sharing the
    same handle. This is the intended pattern for encrypting many messages
-   under one password.
+   under one password — the production path.
+
+At the Python level, this same distinction maps to `encrypt_ctr()`/
+`decrypt_ctr()` (`cagoule.cipher_ctr`, production — pre-derived
+`CagouleParams` passed explicitly) vs `encrypt_v3()`/`decrypt_v3()`
+(`cagoule._binding`, wrapping the C mono-message functions above, KAT/
+testing). See README.md's "Choosing an API" section for the full
+explanation, including the naming collision worth knowing about:
+`encrypt_v3()`/`decrypt_v3()` are named after the *library* version
+(v3.1.0), not VERSION 0x03 (the retired wire format, see below) — they
+produce ordinary VERSION 0x02 ciphertexts.
 
 Each pattern has two wire variants: **0x02 (AEAD, default)** —
-ChaCha20-Poly1305 outer layer — and **0x03 (RAW, experimental)** —
-Poly1305-only, no re-encryption. RAW requires an explicit double gate
-(see below) and is not recommended for production use; see `SECURITY.md`
-§5.7 for why.
+ChaCha20-Poly1305 outer layer — and **0x03 (RAW) — RETIRED as of
+v3.2.0**. `*_with_handle_raw()` still exist (see the section below) but
+now refuse unconditionally; there is no gate combination that activates
+RAW mode anymore. See `SECURITY.md` §6.6 and
+`docs/item1_indcpa_proof_attempt_v1.md` for why (an internal IND-CPA
+proof attempt for the algebraic layer standing alone concluded it does
+not converge, not merely that it remained undocumented).
 
 ---
 
@@ -62,14 +80,18 @@ Static inline, header-only — call before allocating `out`:
 
 ```c
 size_t cagoule_api_encrypt_out_len(size_t pt_len);       // 0x02 encrypt: pt_len + 65
-size_t cagoule_api_encrypt_raw_out_len(size_t pt_len);    // 0x03 encrypt: pt_len + 53
+size_t cagoule_api_encrypt_raw_out_len(size_t pt_len);    // 0x03 (RETIRED) sizing helper — still callable, harmless; the encrypt/decrypt calls themselves refuse
 size_t cagoule_api_decrypt_out_len(size_t ct_len);        // 0x02 decrypt: ct_len - 65, or 0 if ct_len < 65
-size_t cagoule_api_decrypt_raw_out_len(size_t ct_len);    // 0x03 decrypt: ct_len - 53, or 0 if ct_len < 53
+size_t cagoule_api_decrypt_raw_out_len(size_t ct_len);    // 0x03 (RETIRED) sizing helper — see above
 ```
 
 Overhead breakdown: 0x02 = `MAGIC(4) + VERSION(1) + SALT(32) + NONCE(12) +
-TAG(16)` = 65 bytes. 0x03 = `MAGIC(4) + VERSION(1) + SALT(32) + TAG(16)` =
-53 bytes (no nonce — RAW mode has no ChaCha20 layer).
+TAG(16)` = 65 bytes. 0x03 (retired) was `MAGIC(4) + VERSION(1) + SALT(32) +
+TAG(16)` = 53 bytes (no nonce — RAW mode had no ChaCha20 layer); the
+`_raw_out_len` helpers remain for callers that still reference the retired
+format's arithmetic, but the encrypt/decrypt functions they'd size a
+buffer for now always return `CAGOULE_API_ERR_RETIRED` without writing
+anything.
 
 ---
 
@@ -106,7 +128,7 @@ buffer; no shared mutable state is touched. OpenSSL's own thread-safety
 guarantees apply to the underlying EVP/HMAC calls (OpenSSL ≥ 1.1.0 is
 thread-safe by default, no explicit locking callback needed).
 
-### `cagoule_encrypt_with_handle_raw` / `cagoule_decrypt_with_handle_raw` (0x03, experimental)
+### `cagoule_encrypt_with_handle_raw` / `cagoule_decrypt_with_handle_raw` (0x03 — RETIRED, v3.2.0)
 
 ```c
 int cagoule_encrypt_with_handle_raw(CagouleKeyHandle* handle, int allow_experimental,
@@ -117,20 +139,34 @@ int cagoule_decrypt_with_handle_raw(CagouleKeyHandle* handle, int allow_experime
                                      uint8_t* out, size_t* out_len);
 ```
 
-Same parameter/return contract as the 0x02 functions above, plus:
+**Retired as of v3.2.0.** Both functions now return
+`CAGOULE_API_ERR_RETIRED` (-9) unconditionally, on the first line of the
+function body, before any argument is dereferenced — a `NULL` `handle`,
+`pt`, or `out` is safe to pass and still returns cleanly rather than
+crashing. `*out_len` is left unmodified. Reasoning: an internal IND-CPA
+proof attempt (roadmap Item 1, v3.2.0) for the algebraic layer standing
+alone concluded it does not converge — see `SECURITY.md` §6.6 and
+`docs/item1_indcpa_proof_attempt_v1.md` for the full analysis. This isn't
+the double-gate behavior below remaining closed; there is no longer a
+gate to open.
 
-- `allow_experimental`: caller's intent to use RAW mode. This is **not**
-  sufficient by itself.
-- **Double gate**: RAW mode only activates if `allow_experimental != 0`
-  **and** the environment variable `CAGOULE_EXPERIMENTAL_NO_AEAD=1` is set
-  at call time (checked via `getenv()` on every call, not cached). If the
-  gate is closed, returns `CAGOULE_API_ERR_EXPERIMENTAL_DISABLED` (-8)
-  without deriving anything.
-- **Thread safety caveat**: `getenv()` is read on every call. Reading it
-  concurrently from multiple threads is safe; calling `setenv()`/`putenv()`
-  from another thread *while* these functions are executing is not
-  guaranteed safe by POSIX in general (a libc-level caveat, not specific
-  to CAGOULE) — don't mutate the environment concurrently with live calls.
+Signature and parameter list are unchanged from v3.1.0 for ABI
+compatibility with existing callers — only the behavior changed. The
+`allow_experimental` parameter is still accepted but has no effect; the
+description below of the double-gate mechanism is retained as a record
+of v3.1.0's actual behavior, not as current guidance:
+
+- `allow_experimental`: **formerly** the caller's intent to use RAW mode,
+  not sufficient by itself.
+- **Formerly a double gate**: RAW mode activated if `allow_experimental != 0`
+  **and** the environment variable `CAGOULE_EXPERIMENTAL_NO_AEAD=1` was set
+  at call time. As of v3.2.0 this environment variable is no longer read
+  by these functions at all.
+- The old error code for the gate-closed case,
+  `CAGOULE_API_ERR_EXPERIMENTAL_DISABLED` (-8), is superseded by
+  `CAGOULE_API_ERR_RETIRED` (-9) — the header documents -8 as
+  functionally unreachable now, kept only for source compatibility with
+  any code that still switches on it.
 
 ---
 
@@ -169,7 +205,8 @@ returning.
 | `CAGOULE_API_ERR_KDF` | -5 | Argon2id or HKDF derivation failed |
 | `CAGOULE_API_ERR_CRYPTO` | -6 | Internal OpenSSL EVP call failed |
 | `CAGOULE_API_ERR_ALLOC` | -7 | Internal allocation failed |
-| `CAGOULE_API_ERR_EXPERIMENTAL_DISABLED` | -8 | RAW mode requested but the double gate is closed |
+| `CAGOULE_API_ERR_EXPERIMENTAL_DISABLED` | -8 | Legacy code — unreachable as of v3.2.0. Previously meant "RAW mode requested but the double gate is closed"; superseded by `CAGOULE_API_ERR_RETIRED` below, which is what `*_with_handle_raw()` calls now actually return in every case. Kept defined for source compatibility with code that still switches on it. |
+| `CAGOULE_API_ERR_RETIRED` | -9 | VERSION 0x03 is retired (v3.2.0) — returned unconditionally by `cagoule_encrypt_with_handle_raw()`/`cagoule_decrypt_with_handle_raw()`, regardless of `allow_experimental` or any environment variable. See `SECURITY.md` §6.6 and `docs/item1_indcpa_proof_attempt_v1.md`. |
 
 All error codes are negative; always check `ret != CAGOULE_API_OK` (or
 `ret < 0`) rather than assuming a specific nonzero value means a specific
@@ -181,7 +218,10 @@ failure unless you need to distinguish cases from the table above.
 
 ```
 0x02 (AEAD, default):  MAGIC(4) VERSION(1) SALT(32) NONCE(12) CT(n) TAG(16)   — 65 bytes overhead
-0x03 (RAW, experimental): MAGIC(4) VERSION(1) SALT(32) CT(n) TAG(16)          — 53 bytes overhead
+0x03 (RETIRED, v3.2.0): MAGIC(4) VERSION(1) SALT(32) CT(n) TAG(16)            — 53 bytes overhead
+                         layout shown for reference only — cagoule_encrypt_with_handle_raw()/
+                         cagoule_decrypt_with_handle_raw() no longer produce or accept this
+                         format; see the RETIRED section above.
 ```
 
 `SALT` is fresh per call (`RAND_bytes`), used to re-derive `k_master` on

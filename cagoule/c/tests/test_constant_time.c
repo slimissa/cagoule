@@ -241,7 +241,7 @@ static void test_calibrate_ct(void) {
 
 int main(void){
     printf("══════════════════════════════════════════════════\n");
-    printf("  test_constant_time — CAGOULE v3.1.0\n");
+    printf("  test_constant_time — CAGOULE v3.2.0\n");
     printf("══════════════════════════════════════════════════\n\n");
     srand(0xCAFEBABE);
     test_calibrate_ct();

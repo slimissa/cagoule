@@ -12,8 +12,13 @@
 #include <openssl/rand.h>
 #include <openssl/crypto.h>   /* CRYPTO_memcmp — comparaison constant-time */
 #include <openssl/core_names.h>
+#include <sys/mman.h>  /* mlock()/munlock() -- roadmap Item 10 */
 
 #define MAGIC_BYTES   "CGL1"
+#define MAGIC_WRAP    "CGLW"   /* roadmap Item 11 -- key-wrap wire format */
+#define WRAP_VERSION  0x01
+#define WRAP_KEY_MAX_LEN     64   /* hard limit -- see docs/item11_keywrap_spec.md §1 */
+#define WRAP_KEY_ID_MAX_LEN  32   /* hard limit -- see docs/item11_keywrap_spec.md §2.2 */
 #define MAGIC_LEN     4
 #define NONCE_SIZE    12
 #define TAG_SIZE      16
@@ -294,7 +299,21 @@ const char* cagoule_api_strerror(int code)
             return "memory allocation failed";
         case CAGOULE_API_ERR_EXPERIMENTAL_DISABLED:
             return "experimental mode (VERSION 0x03) was requested but is not enabled "
-                   "(requires allow_experimental=1 and CAGOULE_EXPERIMENTAL_NO_AEAD=1)";
+                   "(requires allow_experimental=1 and CAGOULE_EXPERIMENTAL_NO_AEAD=1) "
+                   "-- NOTE: as of v3.2.0 this code is unreachable in practice, see "
+                   "CAGOULE_API_ERR_RETIRED, which is what callers will actually get";
+        case CAGOULE_API_ERR_RETIRED:
+            return "VERSION 0x03 (Poly1305-only, no ChaCha20) is retired as of v3.2.0: "
+                   "the IND-CPA proof attempt for CAGOULE's standalone algebraic layer "
+                   "did not converge (single algebraic round, degree-~1 S-box, 64-block "
+                   "round-key period -- see docs/item1_indcpa_proof_attempt_v1.md). "
+                   "There is no opt-in path. Use the default VERSION 0x02 API "
+                   "(ChaCha20-Poly1305 AEAD) instead.";
+        case CAGOULE_API_ERR_MLOCK:
+            return "mlock()/munlock() failed -- common causes: RLIMIT_MEMLOCK too low, "
+                   "or missing CAP_IPC_LOCK for an unprivileged process. Encryption/"
+                   "decryption still work without the lock; only the swap-protection "
+                   "guarantee is unavailable.";
         default:
             /* Code inconnu : jamais NULL (voir contrat dans cagoule_api.h)
              * -- une chaîne générique plutôt qu'un pointeur nul, pour que
@@ -332,6 +351,117 @@ void cagoule_key_handle_free(CagouleKeyHandle* handle)
     if (!handle) return;
     cagoule_params_free(&handle->params);
     free(handle);
+}
+
+int cagoule_key_handle_lock(CagouleKeyHandle* handle)
+{
+    if (!handle) return CAGOULE_API_ERR_NULL;
+    if (mlock(handle, sizeof(*handle)) != 0) return CAGOULE_API_ERR_MLOCK;
+    return CAGOULE_API_OK;
+}
+
+int cagoule_key_handle_unlock(CagouleKeyHandle* handle)
+{
+    if (!handle) return CAGOULE_API_ERR_NULL;
+    if (munlock(handle, sizeof(*handle)) != 0) return CAGOULE_API_ERR_MLOCK;
+    return CAGOULE_API_OK;
+}
+
+int cagoule_decrypt_into(CagouleKeyHandle* handle,
+                          const uint8_t* ct, size_t ct_len,
+                          uint8_t* out, size_t* out_len)
+{
+    if (!handle || !ct || !out || !out_len) return CAGOULE_API_ERR_NULL;
+    if (ct_len < CAGOULE_API_OVERHEAD_AEAD) return CAGOULE_API_ERR_SIZE;
+    if (memcmp(ct, MAGIC_BYTES, MAGIC_LEN) != 0) return CAGOULE_API_ERR_FORMAT;
+    if (ct[MAGIC_LEN] != CAGOULE_API_VERSION_AEAD) return CAGOULE_API_ERR_FORMAT;
+
+    size_t body_len = ct_len - CAGOULE_API_OVERHEAD_AEAD;
+    if (*out_len < body_len) return CAGOULE_API_ERR_SIZE;
+
+    const uint8_t *msg_salt = ct + MAGIC_LEN + 1;
+    const uint8_t *nonce    = msg_salt + SALT_SIZE;
+    const uint8_t *ct_aead  = nonce + NONCE_SIZE;
+    const uint8_t *tag      = ct + ct_len - TAG_SIZE;
+
+    CagouleDerivedParams *p = &handle->params;
+
+    uint8_t aad[MAGIC_LEN + 1 + SALT_SIZE];
+    build_aad(CAGOULE_API_VERSION_AEAD, msg_salt, aad);
+
+    /* Stack path for small messages: intermediate ciphertext never
+     * touches the heap allocator at all. Falls back to the same
+     * heap-allocate-and-cleanse pattern as cagoule_decrypt_with_handle()
+     * above this threshold -- see this function's header comment for why
+     * unbounded stack allocation isn't the right tradeoff for large
+     * messages. */
+    if (body_len <= CAGOULE_DECRYPT_INTO_STACK_THRESHOLD) {
+        uint8_t ct_alg_stack[CAGOULE_DECRYPT_INTO_STACK_THRESHOLD];
+        uint8_t *ct_alg = ct_alg_stack;
+
+        int ret = chacha20poly1305_decrypt(p->k_stream, nonce, aad, sizeof(aad),
+                                            ct_aead, (int)body_len, tag, ct_alg);
+        if (ret != CAGOULE_API_OK) {
+            OPENSSL_cleanse(ct_alg_stack, sizeof(ct_alg_stack));
+            return ret;
+        }
+
+        uint8_t iv[CAGOULE_CTR_IV_SIZE];
+        int iret = derive_iv(p->k_master, nonce, iv);
+        if (iret != CAGOULE_API_OK) {
+            OPENSSL_cleanse(ct_alg_stack, sizeof(ct_alg_stack));
+            return iret;
+        }
+
+        int cret = cagoule_ctr_decrypt(ct_alg, body_len, iv, p->matrix, &p->sbox,
+                                        p->round_keys, CAGOULE_NUM_ROUND_KEYS, p->p,
+                                        p->z_offset, CAGOULE_Z_OFFSET_N,
+                                        out, *out_len);
+        /* Cleanse the WHOLE stack buffer, not just body_len bytes -- the
+         * unused tail is uninitialized stack, not sensitive, but
+         * cleansing the fixed-size buffer unconditionally is simpler and
+         * cheaper than tracking whether body_len < sizeof(buffer) matters
+         * here (it doesn't: OPENSSL_cleanse on a few KB is negligible
+         * next to the Argon2id cost this handle already paid once). */
+        OPENSSL_cleanse(ct_alg_stack, sizeof(ct_alg_stack));
+        if (cret != CAGOULE_OK) return CAGOULE_API_ERR_CRYPTO;
+
+        *out_len = body_len;
+        return CAGOULE_API_OK;
+    }
+
+    /* Large-message fallback: identical to cagoule_decrypt_with_handle(),
+     * duplicated rather than calling that function, so this function's
+     * behavior doesn't silently change if that one's internals do. */
+    uint8_t *ct_alg = malloc(body_len);
+    if (!ct_alg) return CAGOULE_API_ERR_ALLOC;
+
+    int ret = chacha20poly1305_decrypt(p->k_stream, nonce, aad, sizeof(aad),
+                                        ct_aead, (int)body_len, tag, ct_alg);
+    if (ret != CAGOULE_API_OK) {
+        OPENSSL_cleanse(ct_alg, body_len);
+        free(ct_alg);
+        return ret;
+    }
+
+    uint8_t iv[CAGOULE_CTR_IV_SIZE];
+    int iret = derive_iv(p->k_master, nonce, iv);
+    if (iret != CAGOULE_API_OK) {
+        OPENSSL_cleanse(ct_alg, body_len);
+        free(ct_alg);
+        return iret;
+    }
+
+    int cret = cagoule_ctr_decrypt(ct_alg, body_len, iv, p->matrix, &p->sbox,
+                                    p->round_keys, CAGOULE_NUM_ROUND_KEYS, p->p,
+                                    p->z_offset, CAGOULE_Z_OFFSET_N,
+                                    out, *out_len);
+    OPENSSL_cleanse(ct_alg, body_len);
+    free(ct_alg);
+    if (cret != CAGOULE_OK) return CAGOULE_API_ERR_CRYPTO;
+
+    *out_len = body_len;
+    return CAGOULE_API_OK;
 }
 
 /* ════════════════════════════════════════════════════════════════════
@@ -454,20 +584,32 @@ int cagoule_decrypt_with_handle(CagouleKeyHandle* handle,
  * Double gate runtime, identique en esprit à cipher_ctr_raw.py (Feature 1).
  * ════════════════════════════════════════════════════════════════════ */
 
-#include <stdlib.h>  /* getenv */
+#include <stdlib.h>  /* getenv -- conservé pour compat de signature, non lu ci-dessous */
 
+/* RETIRED v3.2.0, Item 1b (roadmap Item 1 kill criterion déclenché --
+ * voir docs/item1_indcpa_proof_attempt_v1.md). Cette fonction retournait
+ * auparavant 1 si allow_experimental ET CAGOULE_EXPERIMENTAL_NO_AEAD=1
+ * étaient tous les deux présents. Elle retourne désormais 0
+ * inconditionnellement : il n'existe plus de chemin d'activation pour
+ * VERSION 0x03, quels que soient les flags. Les paramètres sont
+ * volontairement ignorés (pas de (void)allow_experimental -- le
+ * compilateur peut avertir sur le paramètre non utilisé, c'est
+ * intentionnel et documente le retrait au niveau des warnings de build). */
 static int experimental_gate_open(int allow_experimental)
 {
-    if (!allow_experimental) return 0;
-    const char *env = getenv("CAGOULE_EXPERIMENTAL_NO_AEAD");
-    return (env && strcmp(env, "1") == 0);
+    (void)allow_experimental;
+    return 0;
 }
 
 int cagoule_encrypt_with_handle_raw(CagouleKeyHandle* handle, int allow_experimental,
                                      const uint8_t* pt, size_t pt_len,
                                      uint8_t* out, size_t* out_len)
 {
-    if (!experimental_gate_open(allow_experimental)) return CAGOULE_API_ERR_EXPERIMENTAL_DISABLED;
+    /* Gated, not deleted: the implementation below is unreachable now that
+     * experimental_gate_open() always returns 0, but is left in place
+     * (audited, tested) in case a future multi-round construction (roadmap
+     * "HADES v4.0" direction) needs to reuse this plumbing. */
+    if (!experimental_gate_open(allow_experimental)) return CAGOULE_API_ERR_RETIRED;
     if (!handle || !pt || !out || !out_len) return CAGOULE_API_ERR_NULL;
     size_t needed = cagoule_api_encrypt_raw_out_len(pt_len);
     if (*out_len < needed) return CAGOULE_API_ERR_SIZE;
@@ -530,7 +672,8 @@ int cagoule_decrypt_with_handle_raw(CagouleKeyHandle* handle, int allow_experime
                                      const uint8_t* ct, size_t ct_len,
                                      uint8_t* out, size_t* out_len)
 {
-    if (!experimental_gate_open(allow_experimental)) return CAGOULE_API_ERR_EXPERIMENTAL_DISABLED;
+    /* Gated, not deleted -- see cagoule_encrypt_with_handle_raw() above. */
+    if (!experimental_gate_open(allow_experimental)) return CAGOULE_API_ERR_RETIRED;
     if (!handle || !ct || !out || !out_len) return CAGOULE_API_ERR_NULL;
     if (ct_len < CAGOULE_API_OVERHEAD_RAW) return CAGOULE_API_ERR_SIZE;
     if (memcmp(ct, MAGIC_BYTES, MAGIC_LEN) != 0) return CAGOULE_API_ERR_FORMAT;
@@ -702,5 +845,176 @@ int cagoule_decrypt_v3(const uint8_t* password, size_t pwd_len,
     if (cret != CAGOULE_OK) return CAGOULE_API_ERR_CRYPTO;
 
     *out_len = body_len;
+    return CAGOULE_API_OK;
+}
+
+/* ════════════════════════════════════════════════════════════════════
+ * Key-Wrap API (SIV-style) — roadmap Item 11
+ * Spec reviewed and approved: docs/item11_keywrap_spec.md
+ *
+ * CORRECTION vs. the originally-approved spec §2.3: that spec said the
+ * wire format carries no nonce field, reasoning "the receiver already
+ * has master_key and can recompute everything." That's wrong — the
+ * nonce is derived FROM the plaintext (key_material), and the plaintext
+ * is exactly what unwrap() is trying to recover. A receiver cannot
+ * compute the nonce needed to decrypt without already having decrypted.
+ * This was caught while implementing, not something the reviewer
+ * approved incorrectly (the reviewed decisions #1-#4 are all still
+ * followed as specified) — the "no nonce field" claim in §2.3 was an
+ * addition made unilaterally while drafting the wire format, not part
+ * of what was actually asked for, and it doesn't work.
+ *
+ * Fix, matching every real SIV reference (RFC 5297 itself transmits the
+ * synthetic IV — "synthetic" describes how it's derived, not that it's
+ * withheld): the nonce IS transmitted. Wire format is now:
+ *   MAGIC("CGLW",4) || VERSION(1) || NONCE(12) || ciphertext || TAG(16)
+ * Unwrap parses the transmitted nonce, decrypts with it, and — after a
+ * successful decrypt — re-derives the EXPECTED nonce from (key_id, the
+ * now-known plaintext) and verifies it matches the transmitted one via
+ * CRYPTO_memcmp. This recomputation is a consistency check on the
+ * deterministic scheme, not an independent security mechanism —
+ * ChaCha20-Poly1305's own tag already provides the actual authenticity
+ * guarantee regardless of where the nonce came from; stating this
+ * precisely rather than overselling what the recomputation adds.
+ * ════════════════════════════════════════════════════════════════════ */
+
+static int derive_wrap_key(const uint8_t master_key[CAGOULE_K_MASTER_LEN],
+                            uint8_t k_wrap_out[32])
+{
+    if (cagoule_kdf_hkdf(master_key, CAGOULE_K_MASTER_LEN,
+                          (const uint8_t*)"CAGOULE_WRAP_KEY", 17,
+                          k_wrap_out, 32) != CAGOULE_KDF_OK)
+        return CAGOULE_API_ERR_KDF;
+    return CAGOULE_API_OK;
+}
+
+/* Synthetic nonce derivation — spec §2.2. Unambiguous encoding via a
+ * 1-byte length prefix on key_id (the fix added during spec review,
+ * closing a naive-concatenation ambiguity that RFC 5297's own S2V
+ * avoids via its doubling/XOR cascade — unnecessary here since this
+ * construction has a fixed two-component input, not a variable-length
+ * AD vector; see spec §3 Step 5). */
+static int derive_wrap_nonce(const uint8_t master_key[CAGOULE_K_MASTER_LEN],
+                              const uint8_t *key_id, size_t key_id_len,
+                              const uint8_t *key_material, size_t key_material_len,
+                              uint8_t nonce_out[NONCE_SIZE])
+{
+    uint8_t info[19 + 1 + WRAP_KEY_ID_MAX_LEN + WRAP_KEY_MAX_LEN];
+    size_t pos = 0;
+    memcpy(info + pos, "CAGOULE_WRAP_NONCE", 19); pos += 19;
+    info[pos] = (uint8_t)key_id_len; pos += 1;
+    if (key_id_len > 0) { memcpy(info + pos, key_id, key_id_len); pos += key_id_len; }
+    memcpy(info + pos, key_material, key_material_len); pos += key_material_len;
+
+    if (cagoule_kdf_hkdf(master_key, CAGOULE_K_MASTER_LEN,
+                          info, pos,
+                          nonce_out, NONCE_SIZE) != CAGOULE_KDF_OK)
+        return CAGOULE_API_ERR_KDF;
+    return CAGOULE_API_OK;
+}
+
+int cagoule_wrap_key(const uint8_t *key_to_wrap, size_t key_len,
+                      const uint8_t *master_key,
+                      const uint8_t *key_id, size_t key_id_len,
+                      uint8_t *out, size_t *out_len)
+{
+    if (!key_to_wrap || !master_key || !out || !out_len) return CAGOULE_API_ERR_NULL;
+    if (key_len == 0 || key_len > WRAP_KEY_MAX_LEN) return CAGOULE_API_ERR_SIZE;
+    if (key_id_len > WRAP_KEY_ID_MAX_LEN) return CAGOULE_API_ERR_SIZE;
+    if (key_id_len > 0 && !key_id) return CAGOULE_API_ERR_NULL;
+
+    size_t wrapped_len = MAGIC_LEN + 1 + NONCE_SIZE + key_len + TAG_SIZE;
+    if (*out_len < wrapped_len) return CAGOULE_API_ERR_SIZE;
+
+    uint8_t k_wrap[32];
+    int ret = derive_wrap_key(master_key, k_wrap);
+    if (ret != CAGOULE_API_OK) { OPENSSL_cleanse(k_wrap, sizeof(k_wrap)); return ret; }
+
+    uint8_t nonce[NONCE_SIZE];
+    ret = derive_wrap_nonce(master_key, key_id, key_id_len, key_to_wrap, key_len, nonce);
+    if (ret != CAGOULE_API_OK) {
+        OPENSSL_cleanse(k_wrap, sizeof(k_wrap));
+        return ret;
+    }
+
+    memcpy(out, MAGIC_WRAP, MAGIC_LEN);
+    out[MAGIC_LEN] = WRAP_VERSION;
+    memcpy(out + MAGIC_LEN + 1, nonce, NONCE_SIZE);
+
+    uint8_t tag[TAG_SIZE];
+    ret = chacha20poly1305_encrypt(k_wrap, nonce, NULL, 0,
+                                    key_to_wrap, (int)key_len,
+                                    out + MAGIC_LEN + 1 + NONCE_SIZE, tag);
+    OPENSSL_cleanse(k_wrap, sizeof(k_wrap));
+    OPENSSL_cleanse(nonce, sizeof(nonce));
+    if (ret != CAGOULE_API_OK) return ret;
+
+    memcpy(out + MAGIC_LEN + 1 + NONCE_SIZE + key_len, tag, TAG_SIZE);
+    OPENSSL_cleanse(tag, sizeof(tag));
+
+    *out_len = wrapped_len;
+    return CAGOULE_API_OK;
+}
+
+int cagoule_unwrap_key(const uint8_t *wrapped, size_t wrapped_len,
+                        const uint8_t *master_key,
+                        const uint8_t *key_id, size_t key_id_len,
+                        uint8_t *out, size_t *out_len)
+{
+    if (!wrapped || !master_key || !out || !out_len) return CAGOULE_API_ERR_NULL;
+    if (key_id_len > WRAP_KEY_ID_MAX_LEN) return CAGOULE_API_ERR_SIZE;
+    if (key_id_len > 0 && !key_id) return CAGOULE_API_ERR_NULL;
+    if (wrapped_len < MAGIC_LEN + 1 + NONCE_SIZE + TAG_SIZE) return CAGOULE_API_ERR_FORMAT;
+    if (memcmp(wrapped, MAGIC_WRAP, MAGIC_LEN) != 0) return CAGOULE_API_ERR_FORMAT;
+    if (wrapped[MAGIC_LEN] != WRAP_VERSION) return CAGOULE_API_ERR_FORMAT;
+
+    size_t key_len = wrapped_len - MAGIC_LEN - 1 - NONCE_SIZE - TAG_SIZE;
+    if (key_len == 0 || key_len > WRAP_KEY_MAX_LEN) return CAGOULE_API_ERR_FORMAT;
+    if (*out_len < key_len) return CAGOULE_API_ERR_SIZE;
+
+    const uint8_t *nonce = wrapped + MAGIC_LEN + 1;
+    const uint8_t *ct    = wrapped + MAGIC_LEN + 1 + NONCE_SIZE;
+    const uint8_t *tag   = wrapped + wrapped_len - TAG_SIZE;
+
+    uint8_t k_wrap[32];
+    int ret = derive_wrap_key(master_key, k_wrap);
+    if (ret != CAGOULE_API_OK) { OPENSSL_cleanse(k_wrap, sizeof(k_wrap)); return ret; }
+
+    /* Decrypt into a local buffer first, not directly into *out* — same
+     * "never write unauthenticated output to the caller" discipline as
+     * the rest of this file (see cagoule_decrypt_with_handle above). */
+    uint8_t pt_local[WRAP_KEY_MAX_LEN];
+    ret = chacha20poly1305_decrypt(k_wrap, nonce, NULL, 0,
+                                    ct, (int)key_len, tag, pt_local);
+    if (ret != CAGOULE_API_OK) {
+        OPENSSL_cleanse(k_wrap, sizeof(k_wrap));
+        OPENSSL_cleanse(pt_local, sizeof(pt_local));
+        return ret;
+    }
+
+    /* Consistency check, not an independent security mechanism (see
+     * header comment on this section) — re-derive the nonce the wrap
+     * side WOULD have used for this recovered plaintext, and confirm it
+     * matches the transmitted one, constant-time. */
+    uint8_t expected_nonce[NONCE_SIZE];
+    ret = derive_wrap_nonce(master_key, key_id, key_id_len, pt_local, key_len, expected_nonce);
+    if (ret != CAGOULE_API_OK) {
+        OPENSSL_cleanse(k_wrap, sizeof(k_wrap));
+        OPENSSL_cleanse(pt_local, sizeof(pt_local));
+        OPENSSL_cleanse(expected_nonce, sizeof(expected_nonce));
+        return ret;
+    }
+    int nonce_ok = (CRYPTO_memcmp(expected_nonce, nonce, NONCE_SIZE) == 0);
+    OPENSSL_cleanse(k_wrap, sizeof(k_wrap));
+    OPENSSL_cleanse(expected_nonce, sizeof(expected_nonce));
+
+    if (!nonce_ok) {
+        OPENSSL_cleanse(pt_local, sizeof(pt_local));
+        return CAGOULE_API_ERR_AUTH;
+    }
+
+    memcpy(out, pt_local, key_len);
+    OPENSSL_cleanse(pt_local, sizeof(pt_local));
+    *out_len = key_len;
     return CAGOULE_API_OK;
 }

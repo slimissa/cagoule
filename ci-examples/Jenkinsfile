@@ -1,0 +1,37 @@
+// Item 9 -- verified against the real Item 7 CLI's --help output. See
+// github-actions.yml for the full note. Deliberately does not
+// demonstrate the insecure --password flag.
+//
+// Jenkins credentials binding is the closest equivalent to GitHub's
+// secrets masking / GitLab's masked variables -- withCredentials injects
+// the value as an env var scoped to the block, and --password-stdin
+// keeps it out of the process argument list the same way it does on the
+// other two platforms.
+
+pipeline {
+    agent any
+
+    stages {
+        stage('Encrypt artifact') {
+            steps {
+                withCredentials([string(credentialsId: 'cagoule-artifact-password', variable: 'CAGOULE_PASSWORD')]) {
+                    sh '''
+                        # cagoule is a standalone static C binary (Item 7),
+                        # not a Python package -- pip does not provide it.
+                        curl -fsSL -o /usr/local/bin/cagoule https://github.com/ORG/cagoule/releases/latest/download/cagoule-static
+                        chmod +x /usr/local/bin/cagoule
+                        echo -n "$CAGOULE_PASSWORD" | cagoule encrypt \\
+                            --password-stdin \\
+                            --input dist/release.tar.gz \\
+                            --output dist/release.tar.gz.cagoule
+                    '''
+                }
+            }
+        }
+        stage('Archive') {
+            steps {
+                archiveArtifacts artifacts: 'dist/release.tar.gz.cagoule', fingerprint: true
+            }
+        }
+    }
+}
