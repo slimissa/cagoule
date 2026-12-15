@@ -83,64 +83,74 @@ static inline void _mul128x2_neon(uint64x2_t a, uint64x2_t b,
 static inline uint64x2_t mulmod64x2_neon(uint64x2_t a, uint64x2_t b,
                                           uint64x2_t p_vec, uint64x2_t mu_vec)
 {
-    const uint64x2_t one = vdupq_n_u64(1ULL);
+    const uint64x2_t zero = vdupq_n_u64(0);
+    const uint64x2_t one  = vdupq_n_u64(1);
 
-    uint64x2_t lo, hi;
-    _mul128x2_neon(a, b, &lo, &hi);
+    /* n = a * b -> (prod_hi, prod_lo) */
+    uint64x2_t prod_lo, prod_hi;
+    _mul128x2_neon(a, b, &prod_lo, &prod_hi);
 
-    /* Barrett Estimate : q = hi * mu + (hi >> 1) ≈ floor(a*b / p)
-     * (identique au schéma cagoule_math_avx2.h) */
-    uint64x2_t q_lo, q_hi;
-    _mul128x2_neon(hi, mu_vec, &q_lo, &q_hi);
+    /* q ~= floor(n * mu / 2^127)
+     *   hm = prod_hi * mu -> (hm_hi, hm_lo)
+     *   lm = prod_lo * mu -> (lm_hi, lm_lo)  (lm_lo ignored, < 1 to q)
+     *   sum = hm_lo + lm_hi, carry = (hm_lo > sum)
+     *   q = (hm_hi + carry) << 1 | (sum >> 63)
+     * (Tier 1 finding 1: the previous version used only q_lo from
+     * hi*mu -- a different Barrett estimate entirely, wrong for all
+     * inputs. This is the AVX2 formula from cagoule_math_avx2.h,
+     * ported lane-for-lane.) */
+    uint64x2_t hm_lo, hm_hi, lm_lo, lm_hi;
+    _mul128x2_neon(prod_hi, mu_vec, &hm_lo, &hm_hi);
+    _mul128x2_neon(prod_lo, mu_vec, &lm_lo, &lm_hi);
+    (void)lm_lo;
 
-    /* mod2_64 = 2^64 - p (précalculé comme constante de l'appelant) */
-    /* r_lo = lo - q_lo * p (via a*b - q*p = a*b mod p exactement) */
+    uint64x2_t sum       = vaddq_u64(hm_lo, lm_hi);
+    uint64x2_t sum_carry = vandq_u64(_cmpgt_epu64_neon(hm_lo, sum), one);
+
+    uint64x2_t q = vorrq_u64(
+        vshlq_n_u64(vaddq_u64(hm_hi, sum_carry), 1),
+        vshrq_n_u64(sum, 63)
+    );
+
+    /* r = n - q*p  (128-bit subtraction) */
     uint64x2_t qp_lo, qp_hi;
-    _mul128x2_neon(q_lo, p_vec, &qp_lo, &qp_hi);
+    _mul128x2_neon(q, p_vec, &qp_lo, &qp_hi);
 
-    /* r_lo = lo - qp_lo, r_hi correction */
-    uint64x2_t r_lo = vsubq_u64(lo, qp_lo);
-    uint64x2_t borrow = vandq_u64(_cmpgt_epu64_neon(qp_lo, lo), one);
+    uint64x2_t r      = vsubq_u64(prod_lo, qp_lo);
+    uint64x2_t borrow = vandq_u64(_cmpgt_epu64_neon(qp_lo, prod_lo), one);
+    uint64x2_t r_hi   = vsubq_u64(vsubq_u64(prod_hi, qp_hi), borrow);
 
-    /* Correction r_hi : nombre de fois que (2^64 - p) doit être soustrait */
-    uint64x2_t r_hi = vsubq_u64(hi, vaddq_u64(qp_hi, borrow));
+    /* Fold r_hi via 2^64 === (2^64 - p) mod p. r_hi in {0,1,2}. */
+    uint64x2_t mod2_64 = vsubq_u64(zero, p_vec);
 
-    /* Correction finale par additions de mod2_64 = 2^64 - p ≡ -p mod 2^64 */
-    /* Le nombre de passes est au maximum 2 (identique à l'analyse AVX2). */
-    uint64x2_t mod2_64 = vsubq_u64(vdupq_n_u64(0ULL), p_vec); /* 0 - p = 2^64-p (wrap) */
-
-    /* Passe 1 */
+    uint64x2_t mask1 = _cmpgt_epu64_neon(r_hi, zero);
     {
-        uint64x2_t need = _cmpgt_epu64_neon(r_hi, vdupq_n_u64(0ULL));
-        need = vorrq_u64(need, (uint64x2_t)vceqq_u64(r_hi, vdupq_n_u64(0ULL)));
-        /* Applique mod2_64 si r_hi > 0 OU (r_hi == 0 AND r_lo >= p) */
-        uint64x2_t need_rlo = (uint64x2_t)vcgeq_u64(r_lo, p_vec);
-        uint64x2_t need_any = vorrq_u64(
-            _cmpgt_epu64_neon(r_hi, vdupq_n_u64(0ULL)),
-            vandq_u64((uint64x2_t)vceqq_u64(r_hi, vdupq_n_u64(0ULL)), need_rlo)
-        );
-        uint64x2_t delta = vandq_u64(need_any, mod2_64);
-        uint64x2_t r_lo_new = vaddq_u64(r_lo, delta);
-        uint64x2_t carry    = vandq_u64(_cmpgt_epu64_neon(r_lo, r_lo_new), one);
-        r_hi = vsubq_u64(r_hi, vandq_u64(need_any, one));
-        r_hi = vaddq_u64(r_hi, carry);
-        r_lo = r_lo_new;
-    }
-    /* Passe 2 */
-    {
-        uint64x2_t need_rlo = (uint64x2_t)vcgeq_u64(r_lo, p_vec);
-        uint64x2_t need_any = vorrq_u64(
-            _cmpgt_epu64_neon(r_hi, vdupq_n_u64(0ULL)),
-            vandq_u64((uint64x2_t)vceqq_u64(r_hi, vdupq_n_u64(0ULL)), need_rlo)
-        );
-        uint64x2_t delta = vandq_u64(need_any, mod2_64);
-        uint64x2_t r_lo_new = vaddq_u64(r_lo, delta);
-        r_lo = r_lo_new;
+        uint64x2_t add1  = vandq_u64(mask1, mod2_64);
+        uint64x2_t r_old = r;
+        r = vaddq_u64(r, add1);
+        uint64x2_t ovf1 = vandq_u64(_cmpgt_epu64_neon(r_old, r), mask1);
+        r = vaddq_u64(r, vandq_u64(ovf1, mod2_64));
     }
 
-    /* Réduction finale */
-    uint64x2_t mask = (uint64x2_t)vcgeq_u64(r_lo, p_vec);
-    return vsubq_u64(r_lo, vandq_u64(mask, p_vec));
+    uint64x2_t mask2 = _cmpgt_epu64_neon(r_hi, one);
+    {
+        uint64x2_t add2  = vandq_u64(mask2, mod2_64);
+        uint64x2_t r_old = r;
+        r = vaddq_u64(r, add2);
+        uint64x2_t ovf2 = vandq_u64(_cmpgt_epu64_neon(r_old, r), mask2);
+        r = vaddq_u64(r, vandq_u64(ovf2, mod2_64));
+    }
+
+    /* Final Barrett corrections (r may still be >= p) */
+    uint64x2_t geq1 = vorrq_u64(_cmpgt_epu64_neon(r, p_vec),
+                                  (uint64x2_t)vceqq_u64(r, p_vec));
+    r = vsubq_u64(r, vandq_u64(geq1, p_vec));
+
+    uint64x2_t geq2 = vorrq_u64(_cmpgt_epu64_neon(r, p_vec),
+                                  (uint64x2_t)vceqq_u64(r, p_vec));
+    r = vsubq_u64(r, vandq_u64(geq2, p_vec));
+
+    return r;
 }
 
 /* ── Réduction Mersenne 2-lanes ──────────────────────────────────────── */
@@ -181,9 +191,12 @@ static inline uint64x2_t mulmod_mersenne64x2_neon(uint64x2_t a, uint64x2_t b,
 static inline uint64x2_t addmod64x2_neon(uint64x2_t a, uint64x2_t b,
                                           uint64x2_t p_vec)
 {
-    uint64x2_t s    = vaddq_u64(a, b);
-    uint64x2_t mask = (uint64x2_t)vcgeq_u64(s, p_vec);
-    return vsubq_u64(s, vandq_u64(mask, p_vec));
+    uint64x2_t sum  = vaddq_u64(a, b);
+    uint64x2_t ovfl = _cmpgt_epu64_neon(a, sum);   /* overflow: sum < a */
+    uint64x2_t geqp = vorrq_u64(_cmpgt_epu64_neon(sum, p_vec),
+                                  (uint64x2_t)vceqq_u64(sum, p_vec));
+    return vsubq_u64(sum,
+                     vandq_u64(vorrq_u64(ovfl, geqp), p_vec));
 }
 
 static inline uint64x2_t submod64x2_neon(uint64x2_t a, uint64x2_t b,
