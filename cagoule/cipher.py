@@ -31,6 +31,8 @@ from .omega import apply_round_key, remove_round_key
 from ._buffer_pool import (
     _get_padded_buf, _get_out_buf, _get_rk_arr, _get_input_buf,
     _acquire_out_buf, _release_out_buf,
+    _acquire_input_buf, _release_input_buf,
+    _acquire_padded_buf, _release_padded_buf,
     _zeroize_buf,
 )
 from ._binding import (
@@ -156,7 +158,7 @@ def _cbc_encrypt(message_bytes: bytes, params: CagouleParams) -> bytes:
         if mat_ptr is not None and sbox_ptr is not None:
             ct_size   = n_blocks * N * p_bytes
             # P4: Reuse thread-local buffers instead of allocating new ones
-            padded_c  = _get_padded_buf(len(padded))
+            padded_c  = _acquire_padded_buf(len(padded))
             ctypes.memmove(padded_c, padded, len(padded))
             # CORRECTIF (audit round 2, M4) : voir cipher_ctr.py pour le
             # détail -- _acquire_out_buf/_release_out_buf existaient mais
@@ -199,6 +201,7 @@ def _cbc_encrypt(message_bytes: bytes, params: CagouleParams) -> bytes:
                 _zeroize_buf(rk_arr, len(rk_arr) * 8)  # zeroize full allocated TLS buffer
                 _log.warning("cagoule_cbc_encrypt retourné %d (%s), fallback Python", ret, cagoule_err_strerror(ret))
             finally:
+                _release_padded_buf()
                 _release_out_buf()
 
     # v2.5.1: Python fallback — appliquer z_offset avant _cbc_encrypt_py
@@ -261,7 +264,7 @@ def _cbc_decrypt(t_message_bytes: bytes, params: CagouleParams) -> bytes:
         if mat_ptr is not None and sbox_ptr is not None:
             # P4: Reuse thread-local buffers instead of allocating new ones
             ct_size  = len(t_message_bytes)
-            ct_c     = _get_input_buf(ct_size)
+            ct_c     = _acquire_input_buf(ct_size)
             ctypes.memmove(ct_c, t_message_bytes, ct_size)
             pt_size  = n_blocks * N
             # CORRECTIF (audit round 2, M4) : voir cipher_ctr.py pour le
@@ -312,6 +315,7 @@ def _cbc_decrypt(t_message_bytes: bytes, params: CagouleParams) -> bytes:
                 _zeroize_buf(rk_arr, len(rk_arr) * 8)  # zeroize full allocated TLS buffer
                 _log.warning("cagoule_cbc_decrypt retourné %d (%s), fallback Python", ret, cagoule_err_strerror(ret))
             finally:
+                _release_input_buf()
                 _release_out_buf()
 
     # Python fallback path

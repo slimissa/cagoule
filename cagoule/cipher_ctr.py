@@ -37,6 +37,7 @@ from .cipher   import (
     _get_matrix_ptr, _get_sbox_ptr,
     _get_out_buf, _get_input_buf, _get_rk_arr,
     _acquire_out_buf, _release_out_buf,
+    _acquire_input_buf, _release_input_buf,
     _zeroize_buf, c_uint8_to_bytes,
 )
 from ._binding import CAGOULE_C_AVAILABLE, CAGOULE_OK, _lib
@@ -121,7 +122,7 @@ def _ctr_encrypt_c(plaintext: bytes, params: CagouleParams, nonce: bytes) -> Opt
         return b''
 
     # Buffer pool : réutilisation TLS
-    pt_c    = _get_input_buf(pt_len)
+    pt_c    = _acquire_input_buf(pt_len)
     # CORRECTIF v3.1.0 (Finding 1) : vérification taille buffer avant memmove
     assert ctypes.sizeof(pt_c) >= pt_len, (
         f"_get_input_buf sous-alloué : {ctypes.sizeof(pt_c)} < {pt_len}"
@@ -179,6 +180,7 @@ def _ctr_encrypt_c(plaintext: bytes, params: CagouleParams, nonce: bytes) -> Opt
         _log.warning("cagoule_ctr_encrypt retourné %d, fallback Python", ret)
         return None
     finally:
+        _release_input_buf()
         _release_out_buf()
 
 
@@ -205,7 +207,7 @@ def _ctr_decrypt_c(ciphertext: bytes, params: CagouleParams, nonce: bytes) -> Op
     if ct_len == 0:
         return b''
 
-    ct_c   = _get_input_buf(ct_len)
+    ct_c   = _acquire_input_buf(ct_len)
     assert ctypes.sizeof(ct_c) >= ct_len, (
         f"_get_input_buf sous-alloué : {ctypes.sizeof(ct_c)} < {ct_len}"
     )
@@ -249,6 +251,7 @@ def _ctr_decrypt_c(ciphertext: bytes, params: CagouleParams, nonce: bytes) -> Op
         _zeroize_buf(rk_arr, len(params.round_keys) * 8)
         return None
     finally:
+        _release_input_buf()
         _release_out_buf()
 
 
