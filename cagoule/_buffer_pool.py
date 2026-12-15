@@ -53,29 +53,38 @@ def _get_out_buf(size: int) -> ctypes.Array:
 
 
 def _acquire_out_buf(size: int) -> ctypes.Array:
-    """Acquiert le buffer de sortie et marque le flag re-entrancy.
+    """Acquiert le buffer de sortie (depth-counter re-entrancy guard).
 
-    CORRECTIF (audit round 2, M4) : l'ordre original mettait le flag
-    _out_buf_in_use à True AVANT d'appeler _get_out_buf() -- qui vérifie
-    ce même flag pour décider s'il doit allouer un buffer frais (cas
-    imbriqué) ou réutiliser le buffer TLS partagé (cas normal). Résultat :
-    TOUT appel à _acquire_out_buf(), y compris le tout premier (non
-    imbriqué), voyait le flag déjà à True et prenait systématiquement la
-    branche "buffer frais" -- annulant complètement l'intérêt du pool
-    (réutilisation TLS pour éviter une allocation ctypes par appel).
-    Ce bug était latent depuis la création de ces fonctions : elles
-    n'étaient jamais appelées ensemble avant ce correctif, donc jamais
-    testées. Ordre corrigé : lire le flag / obtenir le buffer approprié
-    D'ABORD, puis marquer le flag pour les appels imbriqués éventuels.
+    CORRECTIF (audit round 2, M4) : la version précédente utilisait un
+    booléen _out_buf_in_use posé True par _acquire_out_buf et False par
+    _release_out_buf. Ce guard détecte correctement la re-entrance côté
+    acquire (le second appel voit le flag True et alloue un buffer frais),
+    mais pas côté release : le _release_out_buf de l'appel imbriqué remet
+    le flag à False, alors que l'appel externe tient toujours le buffer
+    partagé. Un troisième appel (non imbriqué) verrait alors le flag à
+    False et réutiliserait le buffer partagé pendant que l'appel externe
+    l'utilise encore -- corruption silencieuse.
+
+    CORRECTIF (Tier 1 finding 4) : compteur de profondeur. _acquire
+    incrémente, _release décrémente. Le buffer partagé n'est utilisé que
+    quand la profondeur passe de 0 à 1 (appel externe) ; les appels
+    imbriqués (profondeur > 0) reçoivent toujours un buffer frais.
     """
+    depth = getattr(_tls, '_out_buf_depth', 0)
+    if depth > 0:
+        # Reentrant: fresh buffer, do not touch the shared one
+        _tls._out_buf_depth = depth + 1
+        return (ctypes.c_uint8 * size)()
     buf = _get_out_buf(size)
-    _tls._out_buf_in_use = True
+    _tls._out_buf_depth = 1
     return buf
 
 
 def _release_out_buf() -> None:
-    """Libère le flag re-entrancy après utilisation."""
-    _tls._out_buf_in_use = False
+    """Décrémente le compteur de profondeur."""
+    depth = getattr(_tls, '_out_buf_depth', 0)
+    if depth > 0:
+        _tls._out_buf_depth = depth - 1
 
 
 def _get_rk_arr(num_keys: int) -> ctypes.Array:
