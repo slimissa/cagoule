@@ -96,6 +96,7 @@ extern void _matmul16_scalar_lazy(const uint64_t[CAGOULE_N][CAGOULE_N],
 /* ── Détection AVX2 ─────────────────────────────────────────────────── */
 static int _avx2_ok(void) {
 #if defined(__AVX2__)
+    if (getenv("CAGOULE_FORCE_SCALAR")) return 0;
     return __builtin_cpu_supports("avx2");
 #else
     return 0;

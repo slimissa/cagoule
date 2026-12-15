@@ -60,6 +60,7 @@ static inline uint64_t _be_to_u64(const uint8_t* b, size_t pb) {
 
 static int _avx2_ok(void) {
 #if defined(__AVX2__)
+    if (getenv("CAGOULE_FORCE_SCALAR")) return 0;
     return __builtin_cpu_supports("avx2");
 #else
     return 0;
