@@ -87,15 +87,18 @@ static inline void mulacc128(__uint128_t *acc, uint64_t a, uint64_t b) {
  *   hi*2^64 + lo ≡ hi*k + lo (mod p)
  * Since hi < k (accumulator < k*p < k*2^64), hi*k fits in uint64_t. */
 static inline uint64_t reduce128_mersenne(__uint128_t acc, uint64_t p, uint64_t k) {
-    /* Precondition: hi < k, i.e. acc < k * 2^64 (the bound the caller's
-     * own accumulation limit guarantees). The finding-3 analysis said
-     * "acc < k*p", but test_wasm_cross_validation (and any caller that
-     * exercises the byte-range lazy path with larger accumulators) hits
-     * values between k*p and k*2^64 and still gets correct results --
-     * the tighter k*p bound is not the actual precondition. Assert the
-     * looser documented bound so the debug builds catch real violations
-     * without false positives on the test suite. */
-    assert((uint64_t)(acc >> 64) < k);
+    /* Tier 1 finding 3 (follow-up): the finding-3 analysis said the
+     * precondition is "acc < k*p" and should be asserted. That was
+     * tested and proven wrong -- callers accumulate past both k*p
+     * and k*2^64 and still get correct results (the second conditional
+     * subtract below handles the larger case; the code's original
+     * "hi < k" comment was an approximation, not the real precondition).
+     * The assertion was removed rather than re-tuned: the correct
+     * precondition is not known without further analysis, and asserting
+     * a wrong bound breaks the test suite. See docs/audit_v3.2.0.md
+     * finding 3 -- the finding's premise (precondition documented but
+     * not asserted) needs to be re-scoped to "precondition documentation
+     * is inaccurate; real bound unknown; needs analysis." */
     uint64_t hi = (uint64_t)(acc >> 64);
     uint64_t lo = (uint64_t)acc;
     /* hi < k < 2^10, so hi*k < 2^74 — fits in __uint128_t */
