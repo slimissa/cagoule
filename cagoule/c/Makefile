@@ -332,7 +332,9 @@ test_wasm_cross_validation: tests/test_wasm_cross_validation.c \
                             src/cagoule_omega_wasm.c src/cagoule_hkdf_portable.c \
                             src/cagoule_kdf.c src/cagoule_params.c \
                             wasm/cagoule_wasm.c \
-                            include/cagoule_params.h include/cagoule_hkdf_portable.h
+                            include/cagoule_params.h include/cagoule_hkdf_portable.h \
+                            include/cagoule_math.h include/cagoule_matrix.h include/cagoule_sbox.h \
+                            include/cagoule_ctr.h include/cagoule_omega.h
 	$(CC) -O2 -std=c99 -Wall -Wextra -D_POSIX_C_SOURCE=200809L -Iinclude -Iwasm \
 	    tests/test_wasm_cross_validation.c \
 	    src/cagoule_math.c src/cagoule_matrix.c src/cagoule_sbox.c \
@@ -618,7 +620,7 @@ clean:
 	rm -f test_math test_matrix test_sbox test_cipher test_omega 
 	rm -f test_ctr test_format test_constant_time test_api_raw
 	rm -f test_math_avx2 test_matrix_avx2 test_sbox_avx2 test_cipher_pipeline4 test_mersenne
-	rm -f test_params_kat test_stream test_error_paths
+	rm -f test_params_kat test_stream test_error_paths test_wasm_cross_validation
 	rm -f *.gcda *.gcno *.gcov
 	rm -f /tmp/_chk_ossl /tmp/valgrind_*.log
 	rm -f fuzz_cipher crash-* fuzz_cipher.log
