@@ -1,0 +1,49 @@
+# Build artifacts
+*.o
+*.d
+*.so
+*.a
+*.gcda
+*.gcno
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+.venv/
+venv/
+
+# Distribution
+dist/
+build/
+wasm/dist/
+
+# Compiled test binaries (C test suite — sources are *.c, binaries have no extension)
+cagoule/c/test_math
+cagoule/c/test_matrix
+cagoule/c/test_sbox
+cagoule/c/test_cipher
+cagoule/c/test_omega
+cagoule/c/test_ctr
+cagoule/c/test_format
+cagoule/c/test_constant_time
+cagoule/c/test_api_raw
+cagoule/c/test_math_avx2
+cagoule/c/test_matrix_avx2
+cagoule/c/test_sbox_avx2
+cagoule/c/test_cipher_pipeline4
+cagoule/c/test_mersenne
+cagoule/c/test_params_kat
+cagoule/c/test_stream
+cagoule/c/test_error_paths
+cagoule/c/test_wasm_cross_validation
+
+# CLI binaries
+cagoule/c/cagoule
+cagoule/c/cagoule-static
+
+# Fuzzer output
+cagoule/c/fuzz_cipher
+crash-*
+fuzz_cipher.log
