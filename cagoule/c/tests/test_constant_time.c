@@ -253,32 +253,15 @@ int main(void){
 }
 #else
 
-static void test_calibrate_ct(void) {
-    printf("  [0] Calibration...\n");
-    int N = 50000;
-    double *fa = malloc(N * sizeof(double));
-    double *fb = malloc(N * sizeof(double));
-    __m256i a = _mm256_set1_epi64x(0x1234);
-    __m256i b = _mm256_set1_epi64x(0x5678);
-    for (int i = 0; i < N; i++) {
-        uint64_t t0 = rdtsc();
-        __m256i r = _mm256_xor_si256(a, b);
-        fa[i] = (double)(rdtsc() - t0);
-        volatile uint64_t s; _mm256_storeu_si256((__m256i*)&s, r);
-    }
-    for (int i = 0; i < N; i++) {
-        __m256i ar = _mm256_set1_epi64x((int64_t)rand());
-        __m256i br = _mm256_set1_epi64x((int64_t)rand());
-        uint64_t t0 = rdtsc();
-        __m256i r = _mm256_xor_si256(ar, br);
-        fb[i] = (double)(rdtsc() - t0);
-        volatile uint64_t s; _mm256_storeu_si256((__m256i*)&s, r);
-    }
-    double t = t_test(fa, fb, N);
-    printf("    XOR (known CT): t=%.2f %s\n", t,
-           fabs(t) < 5.0 ? "✓ (measurement noise OK)" : "✗ (noise too high, results unreliable)");
-    free(fa); free(fb);
+/* AVX2 not compiled: the entire test is AVX2-only, so the non-AVX2
+ * branch is a stub. (The previous #else branch contained a duplicate
+ * test_calibrate_ct that referenced __m256i / rdtsc / t_test -- all
+ * defined only in the #ifdef __AVX2__ block above -- so this file did
+ * not compile on non-AVX2 targets. Tier 1 finding 8.) */
+int main(void) {
+    printf("SKIP - AVX2 not compiled
+");
+    return 0;
 }
 
-int main(void){printf("SKIP - AVX2 not compiled\n");return 0;}
 #endif
