@@ -24,6 +24,24 @@ def _get_padded_buf(size: int) -> ctypes.Array:
         ctypes.memset(_tls.padded_buf, 0, ctypes.sizeof(_tls.padded_buf))
     return _tls.padded_buf
 
+
+def _acquire_padded_buf(size: int) -> ctypes.Array:
+    """Depth-counter re-entrancy guard (Tier 1 finding 5). Mirrors
+    _acquire_out_buf. Callers must pair with _release_padded_buf()."""
+    depth = getattr(_tls, '_padded_buf_depth', 0)
+    if depth > 0:
+        _tls._padded_buf_depth = depth + 1
+        return (ctypes.c_uint8 * size)()
+    buf = _get_padded_buf(size)
+    _tls._padded_buf_depth = 1
+    return buf
+
+
+def _release_padded_buf() -> None:
+    depth = getattr(_tls, '_padded_buf_depth', 0)
+    if depth > 0:
+        _tls._padded_buf_depth = depth - 1
+
 def _get_out_buf(size: int) -> ctypes.Array:
     """Buffer thread-local pour la sortie (ciphertext ou plaintext).
 
@@ -109,6 +127,25 @@ def _get_input_buf(size: int) -> ctypes.Array:
     else:
         ctypes.memset(_tls.input_buf, 0, ctypes.sizeof(_tls.input_buf))
     return _tls.input_buf
+
+
+def _acquire_input_buf(size: int) -> ctypes.Array:
+    """Depth-counter re-entrancy guard (Tier 1 finding 5). Mirrors
+    _acquire_out_buf: shared TLS buffer only at depth 0->1, fresh
+    buffer at depth > 0. Callers must pair with _release_input_buf()."""
+    depth = getattr(_tls, '_input_buf_depth', 0)
+    if depth > 0:
+        _tls._input_buf_depth = depth + 1
+        return (ctypes.c_uint8 * size)()
+    buf = _get_input_buf(size)
+    _tls._input_buf_depth = 1
+    return buf
+
+
+def _release_input_buf() -> None:
+    depth = getattr(_tls, '_input_buf_depth', 0)
+    if depth > 0:
+        _tls._input_buf_depth = depth - 1
 
 
 # ── Zeroization helpers ──────────────────────────────────────────────
