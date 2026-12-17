@@ -114,7 +114,16 @@ log "turbo: $TURBO_STATUS"
 # ── 4. Pin to isolated core ─────────────────────────────────────────────
 RUNNER=""
 TASKSET_STATUS="unavailable"
-if command -v taskset >/dev/null 2>&1; then
+if [[ "$NPROC" == "1" ]]; then
+  # Single-core machine: taskset -c 0 is a no-op (there is only one core,
+  # everything runs on it). Pinning is meaningless and the measurement is
+  # baseline-quality only — no isolation from the scheduler, no way to
+  # compare "pinned" vs "unpinned" because there's only one core.
+  # Finding 86: the previous behavior set TASKSET_STATUS="pinned to core 0"
+  # on a 1-core machine, which is misleading — nothing was actually pinned.
+  RUNNER=""
+  TASKSET_STATUS="single-core (nproc=1) — pinning is a no-op; results are baseline-quality only"
+elif command -v taskset >/dev/null 2>&1; then
   RUNNER="taskset -c $CORE"
   TASKSET_STATUS="pinned to core $CORE"
   # Note: taskset alone does not guarantee isolation from the scheduler —
