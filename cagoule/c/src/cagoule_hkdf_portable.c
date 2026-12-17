@@ -174,6 +174,12 @@ int cagoule_hkdf_sha256(const uint8_t *ikm, size_t ikm_len,
     uint8_t counter = 1;
 
     if (length > 255 * CAGOULE_SHA256_LEN) return -1;
+    /* Tier 2 finding 13: info_len was unbounded. buf is 32 (t) + 512 (info)
+     * + 1 (counter) = 545 bytes; without this check, info_len > 512 writes
+     * past the end of buf (stack buffer overflow). Tightest bound across
+     * all iterations is 512 (first iteration: 0+512+1=513 ≤ 545; later
+     * iterations: 32+512+1=545 ≤ 545). */
+    if (info_len > 512) return -1;
 
     /* Extract: PRK = HMAC(salt=zeros, IKM) — matches `cryptography`'s
        HKDF(salt=None) behavior (RFC 5869 §2.2: salt defaults to zeros). */
