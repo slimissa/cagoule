@@ -2,7 +2,7 @@
 
 **Cryptographie Algébrique Géométrique par Ondes et Logique Entrelacée**
 
-![Version](https://img.shields.io/badge/version-3.2.0-blue) ![License](https://img.shields.io/badge/license-MIT-green) ![Python](https://img.shields.io/badge/python-3.12%2B-blue) ![Platform](https://img.shields.io/badge/platform-x86--64%20%7C%20ARM64-lightgrey) ![C Tests](https://img.shields.io/badge/C%20tests-17%2F17%20passing-brightgreen) ![Python Tests](https://img.shields.io/badge/python%20tests-687%20passing-brightgreen) ![Security](https://img.shields.io/badge/security-research--grade-yellow)
+![Version](https://img.shields.io/badge/version-3.2.0-blue) ![License](https://img.shields.io/badge/license-MIT-green) ![Python](https://img.shields.io/badge/python-3.12%2B-blue) ![Platform](https://img.shields.io/badge/platform-x86--64%20%28ARM64%20experimental%29-lightgrey) ![C Tests](https://img.shields.io/badge/C%20tests-17%2F17%20passing-brightgreen) ![Python Tests](https://img.shields.io/badge/python%20tests-687%20passing-brightgreen) ![Security](https://img.shields.io/badge/security-research--grade-yellow)
 
 > ⚠️ **Research-grade software.** CAGOULE is not a production replacement for AES-GCM or ChaCha20-Poly1305. The algebraic layer has no published IND-CPA proof — this is documented and tracked, not hidden. The outer ChaCha20-Poly1305 AEAD (the default mode) provides standard IND-CCA2 security regardless of the algebraic layer's status. See [SECURITY.md](SECURITY.md).
 
