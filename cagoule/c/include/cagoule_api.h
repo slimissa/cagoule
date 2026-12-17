@@ -191,10 +191,12 @@ void cagoule_key_handle_free(CagouleKeyHandle* handle);
 /**
  * cagoule_key_handle_lock() / cagoule_key_handle_unlock() — roadmap Item 10.
  *
- * mlock()/munlock() the handle's own memory (which holds the full
- * CagouleDerivedParams -- k_master, k_stream, matrix, round keys, etc. --
- * embedded by value, not behind a separate pointer, so locking
- * sizeof(*handle) bytes at the handle's address covers everything).
+ * mlock()/munlock() the handle struct AND its heap-allocated
+ * CagouleMatrix (params.matrix is a pointer -- see cagoule_params.h --
+ * so it is NOT covered by locking sizeof(*handle) alone; this function
+ * locks both). The other CagouleDerivedParams fields (k_master, k_stream,
+ * round_keys, z_offset, sbox, salt) ARE embedded by value in the handle
+ * struct and are covered by the handle mlock.
  * Prevents this memory from being swapped to disk for the handle's
  * lifetime, at the cost of pinning that (small, fixed-size) amount of
  * physical RAM.

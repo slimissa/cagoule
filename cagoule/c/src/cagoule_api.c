@@ -357,12 +357,30 @@ int cagoule_key_handle_lock(CagouleKeyHandle* handle)
 {
     if (!handle) return CAGOULE_API_ERR_NULL;
     if (mlock(handle, sizeof(*handle)) != 0) return CAGOULE_API_ERR_MLOCK;
+    /* Tier 2 finding 9: params.matrix is a pointer to a separate heap
+     * allocation (see cagoule_params.h -- CagouleMatrix *matrix, "alloué
+     * — cagoule_matrix_free()"). mlock(handle, sizeof(*handle)) locks the
+     * pointer value, not the matrix data it points to. The matrix entries
+     * are HKDF-derived from k_master (secret, 2048 bytes = 16x16 uint64).
+     * Lock the matrix too. If the second mlock fails, unlock the handle
+     * before returning so the caller isn't left with a half-locked handle. */
+    if (handle->params.matrix &&
+        mlock(handle->params.matrix, sizeof(*handle->params.matrix)) != 0) {
+        munlock(handle, sizeof(*handle));
+        return CAGOULE_API_ERR_MLOCK;
+    }
     return CAGOULE_API_OK;
 }
 
 int cagoule_key_handle_unlock(CagouleKeyHandle* handle)
 {
     if (!handle) return CAGOULE_API_ERR_NULL;
+    /* Tier 2 finding 9: mirror the lock -- munlock the matrix first (the
+     * lock order was handle then matrix; unlock in reverse). NULL check
+     * on matrix is defensive: a handle derived before the matrix was
+     * allocated (impossible in current code, but safe) would skip. */
+    if (handle->params.matrix)
+        munlock(handle->params.matrix, sizeof(*handle->params.matrix));
     if (munlock(handle, sizeof(*handle)) != 0) return CAGOULE_API_ERR_MLOCK;
     return CAGOULE_API_OK;
 }
