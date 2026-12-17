@@ -1,4 +1,4 @@
-# docker/
+# docker
 
 **The Dockerfile is unbuilt.** No `docker` binary was available in the
 sandbox where it was written. It is architecturally correct (alpine-musl
