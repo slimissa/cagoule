@@ -6,8 +6,14 @@
  * this same directory. This file is a deliberate, self-contained
  * reimplementation carrying the SAME algorithm — verified byte-for-byte
  * identical to cagoule_omega.c's cagoule_omega_generate_round_keys()
- * body during this integration pass — with two differences, both
- * required for the wasm32 target and neither affecting output values:
+ * body on the success path (same round keys, same output) — with two
+ * differences required for the wasm32 target and neither affecting
+ * output values (a third difference — the error path — was found by
+ * the v3.2.0 audit as Tier 2 finding 11: the WASM version returned
+ * without cleansing rk_bytes/key_material, the non-WASM version used
+ * OPENSSL_cleanse. Fixed in commit 5c7868d with volatile loops matching
+ * the success-path idiom. The error-path cleansing is now semantically
+ * identical, implementation differs as expected for the target):
  *   1. Uses the portable HKDF (cagoule_hkdf_portable.c) instead of
  *      OpenSSL when __EMSCRIPTEN__ is defined — Emscripten ships no
  *      libcrypto port.
