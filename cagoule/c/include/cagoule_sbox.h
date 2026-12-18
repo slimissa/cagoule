@@ -35,8 +35,17 @@ static inline uint32_t cagoule_feistel_f(uint32_t x, uint64_t rk) {
 /* ── Structure ─────────────────────────────────────────────────────── */
 typedef struct {
     uint64_t p;           /* Premier de travail (Z/pZ) */
-    uint64_t rk0;         /* Clé de ronde 0 (1 ≤ rk0 < P32_PRIME) */
-    uint64_t rk1;         /* Clé de ronde 1 (1 ≤ rk1 < P32_PRIME) */
+    /* Tier 2 finding 16: the header previously said "(1 ≤ rk0 < P32_PRIME)",
+     * implying a precondition the caller must satisfy. The C code in
+     * cagoule_sbox_init() silently replaces 0 with 1 instead of rejecting
+     * it (rk0 == 0 gives f(x,0) = (x*0) % P32_PRIME = 0, a constant --
+     * no confusion; the substitution is the v3.1.0 Finding 5 defensive
+     * fix). Documenting what the code actually does, not the stricter
+     * precondition it does not enforce: */
+    uint64_t rk0;         /* Clé de ronde 0 (effectif : 1 ≤ rk0 < P32_PRIME
+                           * après substitution; 0 en entrée -> 1) */
+    uint64_t rk1;         /* Clé de ronde 1 (effectif : 1 ≤ rk1 < P32_PRIME
+                           * après substitution; 0 en entrée -> 1) */
     uint64_t d;           /* Exposant fallback (d=3 pour forward) */
     uint64_t d_inv;       /* Inverse de d mod (p-1) pour fallback */
     int      use_feistel; /* 1 si Feistel, 0 si fallback x^d */
