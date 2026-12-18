@@ -7,8 +7,13 @@
  * est un pattern Lucky13/POODLE-class explicitement exclu par le roadmap.
  *
  * Par défaut : ChaCha20-Poly1305 par chunk (VERSION 0x02 sémantique, même
- * niveau de sécurité que le mode single-shot). Le mode Poly1305-seul (0x03)
- * est disponible uniquement sous le même double gate que cipher_ctr_raw.py.
+ * niveau de sécurité que le mode single-shot). Le mode Poly1305-seul
+ * (0x03) est RETIRÉ en v3.2.0 (l'IND-CPA proof attempt pour la couche
+ * algébrique seule n'a pas convergé — voir SECURITY.md §6.6 et
+ * docs/item1_indcpa_proof_attempt_v1.md). Le format 0x03 ci-dessous
+ * reste documenté parce que les tests de régression du retrait
+ * construisent des headers 0x03 valides pour vérifier qu'ils sont
+ * rejetés — mais le mode n'est plus utilisable.
  *
  * Wire format — C-API uniquement pour v3.2.0, pas de VERSION byte CGL1
  * dédié (roadmap §4, décision "streaming is C-API only for v3.2.0").
@@ -18,7 +23,8 @@
  *   ChaCha20-Poly1305 (défaut 0x02) :
  *     CHUNK_IDX(8) | NONCE(12) | CT_ALG(chunk_len) | TAG(16)
  *     overhead par chunk : 36 octets
- *   Poly1305-seul (expérimental 0x03) :
+ *   Poly1305-seul (0x03 — RETIRÉ v3.2.0, format documenté pour les
+ *   tests de régression du retrait uniquement) :
  *     CHUNK_IDX(8) | CT_ALG(chunk_len) | TAG(16)
  *     overhead par chunk : 24 octets
  *
@@ -63,8 +69,12 @@
  * par aucun chemin de code. La "double gate" expérimentale (voir
  * cagoule_stream.c, "CORRECTIF v3.1.0 (Finding 3)") ne fait PAS échouer
  * l'appel quand allow_experimental=1 sans la variable d'environnement --
- * elle retombe silencieusement en mode sûr (experimental=0, AEAD 0x02)
- * à la place. C'est un choix délibéré et déjà correct : "wire up" ce
+ * elle retombait silencieusement en mode sûr (experimental=0, AEAD 0x02)
+ * à la place. NOTE v3.2.0 : le mode 0x03 est maintenant RETIRÉ, et
+ * l'appel avec allow_experimental=1 n'a plus d'effet — le mode AEAD
+ * 0x02 est toujours utilisé (voir SECURITY.md §6.6). Le comportement de
+ * fallback décrit ci-dessus est historique. C'était un choix délibéré
+ * et déjà correct à l'époque : "wire up" ce
  * code d'erreur aurait annulé le correctif Finding 3 en le remplaçant
  * par un échec strict. -8 n'est plus utilisé -- vérifié : aucune
  * référence externe (Python, tests) à ce code avant suppression.
