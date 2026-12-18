@@ -156,7 +156,25 @@ static inline void _sbox_block_forward_hot_avx2(const CagouleSBox64* s,
         __m256i x4 = _mm256_loadu_si256((const __m256i*)(in + i));
         __m256i r4 = _feistel_pass_avx2(x4, rk0_vec, rk1_vec);
         _mm256_storeu_si256((__m256i*)(out + i), r4);
-        /* Cycle-walking (probabilité ≈ 0 pour p ≈ 2^64) */
+        /* Cycle-walking (probabilité ≈ 0 pour p ≈ 2^64).
+         *
+         * Tier 2 finding 15 (resolved as Option B, v3.2.1): this branch
+         * IS on secret data (r4 >= p, where r4 is the Feistel output
+         * and p is the secret working prime). It contradicts the
+         * "branchless by design" claim that SECURITY.md §7.1 made
+         * before this finding. Two options were considered:
+         *   A. Constant-time masked cycle-walk (calls
+         *      cagoule_sbox_forward unconditionally per lane, ~4x cost
+         *      on this path; S-box is ~43% of cipher cost -> ~5%
+         *      throughput hit overall).
+         *   B. Accept the branch, soften the "branchless" claim.
+         * Chosen: B. The branch is taken with probability ~k/2^64
+         * ≈ 3.2e-18 (k=59, the smallest Mersenne pool prime) -- an
+         * attacker would need ~1e18 encryptions to see it taken once,
+         * far beyond any practical timing side-channel. The claim in
+         * SECURITY.md has been updated to match (branchless except
+         * this rare fallback). If a future version lowers p or makes
+         * the cycle-walk probability material, revisit Option A. */
         __m256i cmp = _mm256_cmpgt_epi64(
             _mm256_xor_si256(r4, flip),
             _mm256_xor_si256(p_vec, flip));
