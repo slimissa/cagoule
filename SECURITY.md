@@ -121,7 +121,7 @@ CAGOULE's security rests on the following assumptions, all of which must hold fo
 
 2. **Attacker has no access to key material in memory**: CAGOULE does not defend against an attacker who can read process memory at encryption time.
 
-3. **Attacker cannot observe timing below the granularity of a Python function call**: the C-layer arithmetic is *intended* to be constant-time by design (branchless, no data-dependent memory access — see section 7), but as of v3.2.0 this has been tested (roadmap Item 6), not merely designed-for — see §7.1b for what the testing actually found and its limits. The Python wrapper is not constant-time regardless.
+3. **Attacker cannot observe timing below the granularity of a Python function call**: the C-layer arithmetic is *intended* to be constant-time by design (branchless, no data-dependent memory access — see section 7), with one documented exception: the AVX2 S-box cycle-walking branch (`r4 >= p`, taken with probability ~3.2e-18 for the Mersenne pool primes — see finding 15 in `docs/audit_v3.2.0.md` and the `cagoule_sbox_avx2.h` comment). That branch is not a practical timing side-channel, but it does contradict a strict "branchless" reading; the code comment documents the decision. As of v3.2.0 this has been tested (roadmap Item 6), not merely designed-for — see §7.1b for what the testing actually found and its limits. The Python wrapper is not constant-time regardless.
 
 4. **The underlying standardized primitives are secure**: if ChaCha20-Poly1305, Argon2id, or HKDF-SHA256 are broken, CAGOULE provides no additional protection.
 
@@ -250,7 +250,7 @@ If the attacker controls the machine running CAGOULE (keylogger, memory dump, pr
 
 ### 5.2 Side-channel attacks via Python layer
 
-The Python wrapper (`cipher.py`, `decipher.py`, `cipher_ctr.py`, `decipher_ctr.py`, `params.py`) is **not constant-time**. Python object construction, ctypes dispatch, and AEAD operations have data-dependent timing at the microsecond scale. An attacker capable of sub-millisecond timing measurements on the Python API may extract information. The C algebraic layer is designed to be branchless and free of data-dependent memory access, and dudect testing (§7.1b, roadmap Item 6) found no reproducible leak in the operation that actually matters for real usage (full CTR keystream generation) — but this protection has not been confirmed on properly controlled hardware, and does not extend to the full API regardless.
+The Python wrapper (`cipher.py`, `decipher.py`, `cipher_ctr.py`, `decipher_ctr.py`, `params.py`) is **not constant-time**. Python object construction, ctypes dispatch, and AEAD operations have data-dependent timing at the microsecond scale. An attacker capable of sub-millisecond timing measurements on the Python API may extract information. The C algebraic layer is designed to be branchless and free of data-dependent memory access — one exception: the AVX2 S-box cycle-walking branch (`r4 >= p`, probability ~3.2e-18; see finding 15, `cagoule_sbox_avx2.h` comment). Dudect testing (§7.1b, roadmap Item 6) found no reproducible leak in the operation that actually matters for real usage (full CTR keystream generation) — but this protection has not been confirmed on properly controlled hardware, and does not extend to the full API regardless.
 
 ### 5.3 Key management
 
@@ -589,7 +589,7 @@ tradeoff, not something this fix addresses.
 
 ### 7.1 Constant-time operations in the C layer
 
-The following operations in `libcagoule.so` are implemented without data-dependent branching:
+The following operations in `libcagoule.so` are implemented without data-dependent branching (with one documented exception — the AVX2 S-box cycle-walking branch, `r4 >= p`, probability ~3.2e-18; see finding 15 and the `cagoule_sbox_avx2.h` comment):
 
 | Operation | Mechanism | File |
 |---|---|---|
