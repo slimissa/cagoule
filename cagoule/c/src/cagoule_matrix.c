@@ -144,6 +144,23 @@ static void _make_distinct(uint64_t* out, const uint64_t* in, size_t n, uint64_t
                  * garantie a posteriori via un échec de construction
                  * plus loin dans le pipeline). */
                 v = (uint64_t)(i * 7919) % p;
+                /* Tier 2 finding 14: re-check the fallback value against
+                 * all previously-validated out[j] (j < i) before accepting.
+                 * The pre-fix code broke out of the do-while without this
+                 * check, contrary to the normal path (which re-checks each
+                 * candidate against all earlier out[j] before accepting).
+                 * n <= CAGOULE_N = 16, so this is at most 16 iterations.
+                 * If a collision remains after the re-check, the matrix is
+                 * singular and _gauss_jordan_inverse() fails cleanly
+                 * (cagoule_matrix_build returns NULL) -- see the comment
+                 * block above for why that's a clean failure, not a silent
+                 * corruption. */
+                for (size_t j = 0; j < i; j++) {
+                    if (out[j] == v) {
+                        v = (v + 1) % p;
+                        j = (size_t)-1;   /* v changed; restart the check */
+                    }
+                }
                 break;
             }
             dup = 0;
