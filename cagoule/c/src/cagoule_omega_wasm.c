@@ -326,6 +326,16 @@ int cagoule_omega_generate_round_keys(
         int ret = hkdf_sha256(key_material, km_len, info, INFO_TOTAL_LEN,
                                rk_bytes, SHA256_LEN);
         if (ret != CAGOULE_OMEGA_OK) {
+            /* Tier 2 finding 11: error-path cleanse, mirroring the
+             * non-WASM cagoule_omega.c. rk_bytes (partial HKDF output)
+             * and key_material (ak_seed || salt || n_bytes) are sensitive
+             * and would otherwise persist on the stack after return.
+             * Volatile-loop idiom: same as the success path below
+             * (OPENSSL_cleanse is not available in the WASM build). */
+            volatile uint8_t *vrk = rk_bytes;
+            for (size_t i = 0; i < SHA256_LEN; i++) vrk[i] = 0;
+            volatile uint8_t *vp = key_material;
+            for (size_t i = 0; i < km_len; i++) vp[i] = 0;
             return ret;
         }
 
