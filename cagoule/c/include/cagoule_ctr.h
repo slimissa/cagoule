@@ -39,18 +39,23 @@
  *
  * Format CGL1 v0x02 :
  *   MAGIC(4) | VERSION=0x02(1) | SALT(32) | NONCE(12) | CT(n) | TAG(16)
- *   IV = HKDF(k_master, "CAGOULE_CTR_V31" + nonce, 8) — non stocké dans
+ *   IV = HKDF(k_master, "CAGOULE_CTR_V31" || nonce, 8) — non stocké dans
  *   le header (dérivé côté appelant à partir de k_master et du nonce
- *   déjà présent dans le header). CORRECTIF (audit round 2) : le nonce
- *   manquait dans cette formule -- l'IV ne dépendait alors, sur le
- *   papier, que de k_master, ce qui aurait été un two-time-pad classique
- *   sous k_master partagé. Ce n'est PAS ce que fait le code réel (voir
- *   cagoule_api.c::derive_iv() pour la formule exacte et le contexte
- *   complet -- both derive_iv() pour 0x02/mono-message et
- *   derive_iv_raw() pour 0x03) -- cette fonction-ci (cagoule_ctr_encrypt/
- *   decrypt) ne dérive PAS l'IV elle-même, elle reçoit un `iv` déjà
- *   calculé en paramètre ; ce commentaire documente la convention que
- *   l'appelant doit suivre, pas du code implémenté dans ce fichier.
+ *   déjà présent dans le header). C'est la formule courante (v3.0.1+) :
+ *   le nonce EST dans l'entrée HKDF. Sans lui, un k_master partagé
+ *   donnerait le même IV pour tous les messages -> two-time-pad
+ *   (CAGOULE-2026-001, fixé en v3.0.1).
+ *
+ *   Formule historique (pré-v3.0.1, retirée) : HKDF(k_master,
+ *   "CAGOULE_CTR_V30", 8) — pas de nonce. Ne pas utiliser.
+ *
+ *   Note d'implémentation : cette fonction-ci (cagoule_ctr_encrypt/
+ *   decrypt) ne dérive PAS l'IV elle-même — elle reçoit un `iv` déjà
+ *   calculé en paramètre. La dérivation réelle est dans
+ *   cagoule_api.c::derive_iv() (pour 0x02/mono-message) et
+ *   derive_iv_raw() (pour 0x03, retiré en v3.2.0). Ce commentaire
+ *   documente la convention que l'appelant doit suivre, pas du code
+ *   implémenté dans ce fichier.
  *   CT exactement |plaintext| octets, pas de padding
  *
  * Rétrocompatibilité :
