@@ -267,10 +267,17 @@ test-avx2: $(LIB) test_math_avx2 test_matrix_avx2 test_sbox_avx2 test_mersenne
 	./test_mersenne && ./test_math_avx2 && ./test_matrix_avx2 && ./test_sbox_avx2
 	@echo "✓ Tests AVX2 OK (Mersenne + matrice + S-box)"
 
-test-scalar: $(LIB) test_matrix_avx2 test_sbox_avx2
+test-scalar: $(LIB) test_matrix_avx2 test_sbox_avx2 test_cipher test_cipher_pipeline4
 	@echo "=== Mode scalaire forcé (CAGOULE_FORCE_SCALAR=1) ==="
 	CAGOULE_FORCE_SCALAR=1 ./test_matrix_avx2
 	CAGOULE_FORCE_SCALAR=1 ./test_sbox_avx2
+	# Tier 2 finding 29: CBC tests added -- the CBC scalar fallback was
+	# never tested (only matrix_avx2 and sbox_avx2 were in the target).
+	# test_cipher and test_cipher_pipeline4 exercise the CBC encrypt/
+	# decrypt path; with CAGOULE_FORCE_SCALAR=1 they force the scalar
+	# fallback (the _avx2_ok() check in cagoule_cipher.c).
+	CAGOULE_FORCE_SCALAR=1 ./test_cipher
+	CAGOULE_FORCE_SCALAR=1 ./test_cipher_pipeline4
 	@echo "✓ Tests scalaires OK"
 
 test-ctr: $(LIB) test_ctr test_format test_api_raw
