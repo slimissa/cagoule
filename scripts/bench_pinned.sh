@@ -61,7 +61,15 @@ ARCH="$(uname -m)"
 # '\r\n'`) could not have worked -- it deletes the newline between the
 # two "none"s rather than addressing why both ran. Fix: capture stdout
 # unconditionally, then fall back only if stdout was actually empty.
-IS_VM="$(systemd-detect-virt 2>/dev/null)"
+IS_VM="$(systemd-detect-virt 2>/dev/null || echo "none")"
+# Tier 2 finding 40: systemd-detect-virt exits 1 on bare metal (prints
+# "none" to stdout). Under `set -e` the failed command substitution
+# aborts the script. `|| echo "none"` makes the substitution succeed
+# (exit 0) with "none" in both cases: (a) systemd-detect-virt prints
+# "none" and exits 1 (bare metal), (b) systemd-detect-virt is not
+# installed (command not found, exit 127) -- in that case, the
+# `command -v` check below still catches it and the fallback to
+# "hypervisor-flag-present" / "none" runs.
 if [[ -z "$IS_VM" ]]; then
   if command -v systemd-detect-virt >/dev/null 2>&1; then
     # systemd-detect-virt exists but produced no output at all (distinct
