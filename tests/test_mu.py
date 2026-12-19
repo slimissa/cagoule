@@ -158,7 +158,14 @@ class TestPetitsPremiers:
         assert r.strategy in ("A", "C")
         assert r.p == p
 
-    @pytest.mark.parametrize("p", [2, 3])
+    # Tier 2 finding 35: p = 3 excluded -- F_p[t]/(t^2 + t + 1) for p = 3
+    # is (t-1)^2 (the discriminant -3 is 0 mod 3, repeated root), which is
+    # a ring with nilpotents, NOT a field. The test's "racine dans le
+    # corps" claim is only valid where the polynomial is irreducible
+    # (p ≡ 2 mod 3). p=2 -> F_4 (field), p=3 -> ring (not a field).
+    # Using [2, 5, 11] -- all ≡ 2 mod 3, so Fp2 is a field (F_4, F_25,
+    # F_121 respectively).
+    @pytest.mark.parametrize("p", [2, 5, 11])
     def test_petits_premiers_racine(self, p):
         """Vérifie que le résultat est racine dans le corps approprié."""
         r = generate_mu(p)
