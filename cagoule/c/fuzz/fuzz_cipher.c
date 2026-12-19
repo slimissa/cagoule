@@ -28,9 +28,39 @@
 static CagouleMatrix* g_mat = NULL;
 static CagouleSBox64  g_sbox;
 static uint64_t       g_rk[64];
-static const uint64_t P = 10441487724840939323ULL;
+/* Tier 2 finding 27: was 10441487724840939323ULL (= 2^64 - 5933), NOT
+ * one of the 8 Mersenne pool primes. The fuzzer was exercising mulmod64
+ * (Barrett) on a non-Mersenne prime, but not the mulmod_mersenne64x4
+ * fast path used for pool primes -- a bug specific to the Mersenne
+ * reduction (e.g. the reduce128_mersenne two-subtract logic) would
+ * not be caught by the fuzzer. Using pool[0] = 2^64 - 59 = k=59,
+ * the smallest Mersenne pool prime. */
+static const uint64_t P = 18446744073709551557ULL;
+
+/* Tier 2 finding 28: g_mat is allocated once in setup() and never freed.
+ * It's a one-time leak (setup runs once per process via the `initialized`
+ * guard), reclaimed by the OS at exit -- but it's still a leak the
+ * sanitizer flags. atexit handler frees it cleanly. */
+static void fuzz_cleanup(void) {
+    if (g_mat) { cagoule_matrix_free(g_mat); g_mat = NULL; }
+}
+
+int LLVMFuzzerInitialize(int *argc, char ***argv) {
+    (void)argc; (void)argv;
+    atexit(fuzz_cleanup);
+    return 0;
+}
+
+/* Tier 2 finding 28: g_mat is allocated once in setup() and never freed.
+ * It's a one-time leak (setup runs once per process via the `initialized`
+ * guard), reclaimed by the OS at exit -- but the sanitizer flags it. */
+static void fuzz_cleanup(void) {
+    if (g_mat) { cagoule_matrix_free(g_mat); g_mat = NULL; }
+}
 
 static void setup(void) {
+    /* Register cleanup so g_mat is freed at exit (Tier 2 finding 28). */
+    atexit(fuzz_cleanup);
     uint64_t nodes[16];
     for (int i = 0; i < 16; i++)
         nodes[i] = (uint64_t)((i + 1) * 7 + 3) % P;
