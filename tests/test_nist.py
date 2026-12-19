@@ -322,4 +322,12 @@ class TestNIST_14_RandomExcursions:
                 p = erfc(z / math.sqrt(2))
                 assert p >= ALPHA, f"RandExcursions state={state} p={p:.6f}"
             else:
-                pytest.skip(f"var=0 for state={state} — sample too small")
+                # Tier 2 finding 30: pytest.skip() inside the state loop
+                # would abort the WHOLE test on the first zero-variance
+                # state, instead of skipping just that state. (Note: for
+                # J >= 500 -- enforced by the `if J < 500: pytest.skip(...)`
+                # guard above -- var is always positive for the 8 states;
+                # this else branch is currently unreachable. The `continue`
+                # is the right form regardless: one zero-variance state
+                # should not abort the other seven.)
+                continue
