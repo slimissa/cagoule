@@ -211,7 +211,16 @@ class TestSBoxPerformanceAVX2:
             sbox_c.inverse_block(block)
         inv_ms = (time.perf_counter() - t0) * 1000
 
-        if fwd_ms > 0.5:
+        # Tier 2 finding 32: was `if fwd_ms > 0.5:` -- silently skipped the
+        # ratio assertion when timing was small, with no else branch (no
+        # warning either). Threshold removed: assert whenever both
+        # timings are non-zero (perf_counter is nanosecond-resolution;
+        # the ratio is meaningful at any scale). The pytest.skip is for
+        # the truly-degenerate fwd_ms == 0 case only.
+        if fwd_ms > 0 and inv_ms > 0:
             ratio = inv_ms / fwd_ms
             print(f"\n  fwd={fwd_ms:.2f}ms inv={inv_ms:.2f}ms ratio={ratio:.2f}×")
             assert ratio < 2.0, f"Ratio inv/fwd {ratio:.2f}× > 2× (attendu ~1×)"
+        else:
+            print(f"\n  ⚠️  Mesure trop rapide: fwd={fwd_ms:.2f}ms inv={inv_ms:.2f}ms")
+            pytest.skip("timing too fast to measure (perf_counter resolution issue)")
