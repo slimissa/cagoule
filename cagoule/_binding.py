@@ -328,7 +328,15 @@ def _check_struct_layouts_or_raise() -> None:
         )
 
 
-_check_struct_layouts_or_raise()
+# Tier 2 finding 19: the expected struct layouts (_EXPECTED_MATRIX_LAYOUT,
+# _EXPECTED_SBOX_LAYOUT) are the x86-64 GCC layout ...
+import platform as _platform
+if _platform.machine() == "x86_64":
+    _check_struct_layouts_or_raise()
+else:
+    import warnings as _warnings
+    _warnings.warn(...)
+
 
 
 # ── Signatures ctypes ─────────────────────────────────────────────────
