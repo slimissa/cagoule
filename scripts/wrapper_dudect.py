@@ -75,13 +75,26 @@ def main():
         samples_a = []
         samples_b = []
         for _ in range(N):
+            # Tier 2 finding 41: was `encrypt_ctr(fixed_payload, ...)` for
+            # Class A (same bytes object every iteration) vs
+            # `os.urandom(PAYLOAD_LEN)` for Class B (fresh object every
+            # iteration) -- the two classes differed in content AND object
+            # identity. If the timing depends on object identity (allocation
+            # / GC effects), the measured difference could reflect that,
+            # not the content difference. Fixed: Class A now allocates a
+            # fresh zero-filled bytes object per iteration too, matching
+            # Class B's fresh-object pattern -- the only remaining
+            # difference between the two classes is the CONTENT (zeros vs
+            # random). Both allocations happen outside the timed window
+            # (t0 is captured after the payload is constructed).
+            payload_a = bytes(PAYLOAD_LEN)
             t0 = time.perf_counter_ns()
-            encrypt_ctr(fixed_payload, PASSWORD, params=params)
+            encrypt_ctr(payload_a, PASSWORD, params=params)
             samples_a.append(time.perf_counter_ns() - t0)
 
-            random_payload = os.urandom(PAYLOAD_LEN)
+            payload_b = os.urandom(PAYLOAD_LEN)
             t0 = time.perf_counter_ns()
-            encrypt_ctr(random_payload, PASSWORD, params=params)
+            encrypt_ctr(payload_b, PASSWORD, params=params)
             samples_b.append(time.perf_counter_ns() - t0)
 
         t = t_test(samples_a, samples_b)
