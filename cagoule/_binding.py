@@ -74,6 +74,21 @@ def cagoule_err_strerror(code: int) -> str:
 def _find_lib() -> Optional[pathlib.Path]:
     """Localise libcagoule.so.
 
+    TRUST BOUNDARY (Tier 2 finding 20): this function loads whatever
+    .so is at the resolved path. The resolution order is:
+      1. LIBCAGOULE_PATH env var (explicit override -- caller-controlled)
+      2. cagoule/libcagoule.so (package-adjacent copy from `make install`)
+      3. cagoule/c/libcagoule.so (build-directory copy)
+      4. ld.so search (LD_LIBRARY_PATH, /usr/local/lib, etc.)
+    An attacker who can write to any of these locations can cause
+    arbitrary native code to be loaded. This is the standard trust
+    boundary for any Python library that ctypes-loads a native .so --
+    it is not a CAGOULE-specific weakness, but it is documented here so
+    that callers know the resolution is path-based, not
+    integrity-checked. If your threat model requires integrity-checked
+    loading (signed .so, hash pinning), that must be layered on top by
+    the caller -- CAGOULE does not do it.
+
     CORRECTIF v3.1.0 (Finding 2) : ajout d'un fallback via ld.so (LD_LIBRARY_PATH,
     /usr/local/lib, etc.) quand la bibliothèque n'est pas aux emplacements relatifs
     connus. Cela permet à une installation via 'make install' (qui copie
