@@ -666,9 +666,20 @@ def c_decrypt_v3(password: bytes, ciphertext: bytes) -> bytes:
                                    ct_buf, ctypes.c_size_t(len(ciphertext)),
                                    out_buf, ctypes.byref(out_len))
     if ret != 0:
+        # Tier 2 finding 22: zeroize the output buffer on the error path
+        # too -- the C function may have written partial plaintext before
+        # failing, and the ctypes buffer would otherwise retain it until GC.
+        ctypes.memset(out_buf, 0, ctypes.sizeof(out_buf))
         msg = cagoule_api_strerror(ret)
         raise RuntimeError(f"cagoule_decrypt_v3 failed: {msg} (code {ret})")
-    return c_uint8_to_bytes(out_buf, out_len.value)
+    result = c_uint8_to_bytes(out_buf, out_len.value)
+    # Tier 2 finding 22: zeroize the ctypes output buffer after copying out
+    # the bytes. Without this, the plaintext persists in out_buf until the
+    # ctypes object is garbage-collected (Python bytes are immutable and
+    # cannot be zeroized in place; the ctypes buffer is the one place we
+    # can actually erase). Same class of gap as finding 21 (params.zeroize).
+    ctypes.memset(out_buf, 0, ctypes.sizeof(out_buf))
+    return result
 
 
 # ── Wrappers Python-friendly (v3.1.0 release audit, tâche 1) ───────────
