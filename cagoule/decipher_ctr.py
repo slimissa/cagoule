@@ -29,7 +29,8 @@ _log = get_logger(__name__)
 
 def decrypt_ctr(ciphertext: bytes, password: bytes,
                 params: CagouleParams = None,
-                fast_mode: bool = False) -> bytes:
+                fast_mode: bool = False,
+                strict_salt: bool = False) -> bytes:
     """
     Déchiffrement CTR CAGOULE v3.0.0.
 
@@ -42,6 +43,12 @@ def decrypt_ctr(ciphertext: bytes, password: bytes,
         password:   Mot de passe bytes
         params:     CagouleParams pré-dérivés (optionnel)
         fast_mode:  KDF rapide pour les tests
+        strict_salt: if True, raise CagouleAuthError when params.salt does
+                     not match the salt in the CGL1 header. Default False
+                     (log a warning and continue) -- the C bulk API
+                     (cagoule_encrypt_with_handle) uses a fresh msg_salt
+                     per message, so a salt mismatch is NORMAL when the
+                     ciphertext came from the C bulk path. Tier 2 finding 24.
 
     Returns:
         Plaintext bytes (longueur identique au plaintext original)
@@ -81,13 +88,16 @@ def decrypt_ctr(ciphertext: bytes, password: bytes,
         # Dans ce cas params.salt (salt original du handle) != msg_salt du header.
         # On log un avertissement mais on ne bloque pas pour préserver la compat C bulk.
         if bytes(params.salt) != bytes(salt):
-            _log.warning(
+            _msg = (
                 "decrypt_ctr : params.salt (%s...) ne correspond pas au salt "
                 "du header CGL1 (%s...). Si ce ciphertext provient de "
                 "cagoule_encrypt_with_handle (C bulk), c'est normal. Sinon, "
-                "le déchiffrement peut produire du garbage sans erreur d'auth.",
-                bytes(params.salt).hex()[:16], salt.hex()[:16]
+                "le déchiffrement peut produire du garbage sans erreur d'auth."
+                % (bytes(params.salt).hex()[:16], salt.hex()[:16])
             )
+            if strict_salt:
+                raise CagouleAuthError(_msg)
+            _log.warning(_msg)
 
     try:
         # 3. Vérification AEAD ChaCha20-Poly1305
