@@ -138,15 +138,23 @@ class TestSBoxFeistel:
             s.inverse((i * 1234567) % P_BENCH)
         inv_ms = (time.perf_counter() - t0) * 1000
 
-        # Si les deux sont mesurables (>1ms), vérifier le ratio
-        if fwd_ms > 1.0 and inv_ms > 0.5:
+        # Tier 2 finding 31: was `if fwd_ms > 1.0 and inv_ms > 0.5:` --
+        # on fast machines the ratio assertion was silently skipped.
+        # Threshold removed: assert whenever both timings are non-zero
+        # (perf_counter is nanosecond-resolution; the ratio is meaningful
+        # at any scale). The pytest.skip is for the truly-degenerate
+        # fwd_ms == 0 case only. (N was also increased to 500k in a prior
+        # commit -- both changes together: the assertion runs now, and
+        # it will still run if the cipher gets faster later.)
+        if fwd_ms > 0 and inv_ms > 0:
             ratio = inv_ms / fwd_ms
             print(f"\n  Forward ({N} appels): {fwd_ms:.2f} ms")
             print(f"  Inverse ({N} appels): {inv_ms:.2f} ms")
             print(f"  Ratio inv/fwd: {ratio:.3f}× (objectif < 2×)")
             assert ratio < 2.0, f"Ratio {ratio:.2f}× > 2× (attendu ~1× après correction Feistel)"
         else:
-            print(f"\n  ⚠️  Mesure trop rapide: forward={fwd_ms:.2f}ms")
+            print(f"\n  ⚠️  Mesure trop rapide: forward={fwd_ms:.2f}ms inverse={inv_ms:.2f}ms")
+            pytest.skip("timing too fast to measure (perf_counter resolution issue)")
 
 
 # ============================================================
