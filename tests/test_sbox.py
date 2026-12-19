@@ -116,7 +116,15 @@ class TestSBoxFeistel:
         Le ratio doit être proche de 1× (v1.5 avait 7.8×).
         """
         s = _sbox(P_BENCH)
-        N = 50000  # 50k appels suffisent pour mesure stable
+        # Tier 2 finding 31: was N = 50000 -- on fast machines (AVX2 S-box
+        # at ~120 MB/s) fwd_ms was ~0.4ms, below the `fwd_ms > 1.0` guard
+        # in the ratio assertion below, so the assertion was silently
+        # skipped. 500k gives ~4ms forward, above the threshold. The
+        # ratio itself is meaningful at any scale (perf_counter is
+        # nanosecond-resolution), but the guard was there for noise --
+        # increasing N keeps the noise protection while making the
+        # assertion actually run.
+        N = 500000  # 500k appels (finding 31: was 50k, below threshold)
 
         # Forward
         t0 = time.perf_counter()
