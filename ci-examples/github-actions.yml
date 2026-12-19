@@ -30,8 +30,17 @@ jobs:
           # static binary directly (placeholder URL -- replace once
           # releases are published) or use the Docker image once Item 8
           # is verified: docker pull quantos/cagoule:3.2.0
-          curl -fsSL -o /usr/local/bin/cagoule https://github.com/ORG/cagoule/releases/latest/download/cagoule-static
+          # Tier 2 finding 42: was releases/latest/download/... -- the
+          # "latest" release may not be the one being published. Use the
+          # release's tag_name for the exact release.
+          curl -fsSL -o /usr/local/bin/cagoule \
+            "https://github.com/ORG/cagoule/releases/download/${{ github.event.release.tag_name }}/cagoule-static"
           chmod +x /usr/local/bin/cagoule
+
+      - name: Build release artifact
+        run: |
+          mkdir -p dist
+          tar -czf dist/release.tar.gz --exclude='.git' --exclude='dist' .
 
       - name: Encrypt artifact
         env:
