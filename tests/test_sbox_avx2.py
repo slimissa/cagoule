@@ -193,7 +193,13 @@ class TestSBoxPerformanceAVX2:
     def test_ratio_forward_inverse(self, sbox_c):
         """Ratio déchiffrement/chiffrement < 2× (symétrie Feistel)."""
         block = [(i * 777777777) % P_BENCH for i in range(16)]
-        N = 10000
+        # Tier 2 finding 32: was N = 10000 -- AVX2 S-box at ~120 MB/s,
+        # forward_block processes 4 elements per call, so fwd_ms was
+        # ~0.33ms -- below the `fwd_ms > 0.5` guard in the ratio
+        # assertion below, so the assertion was silently skipped (and
+        # unlike finding 31, there was no else branch -- no warning
+        # either). 100k gives ~3.3ms forward, well above the threshold.
+        N = 100000
 
         t0 = time.perf_counter()
         for _ in range(N):
