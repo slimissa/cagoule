@@ -98,7 +98,16 @@ def kat_params(kat):
     
     salt = bytes.fromhex(kat["parameters"]["salt_hex"])
     password = kat["parameters"]["password"].encode()
-    params = CagouleParams.derive(password, salt, fast_mode=True) 
+    # Tier 2 finding 34 (resolved as doc clarification): the Python KAT
+    # vectors in cagoule/kat_vectors.json are fast_mode=True (fast Argon2id,
+    # for CI speed). The C-side cagoule/c/tests/test_params_kat.c has a
+    # SEPARATE KAT set (different password: CAGOULE_KAT_TEST_PASSWORD,
+    # fast_mode=False, matching the production Argon2id cost). The two are
+    # not supposed to match -- they validate different derivation paths.
+    # This Python fixture derives with fast_mode=True to match the Python
+    # KAT vectors. The production fast_mode=False path is validated by the
+    # C-side test_params_kat.c.
+    params = CagouleParams.derive(password, salt, fast_mode=True)
     yield params
     params.zeroize()
 
