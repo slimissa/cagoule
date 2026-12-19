@@ -301,14 +301,21 @@ class CagouleParams:
         pour minimiser la fenêtre d'exposition, et utiliser le context manager
         (with params:) pour garantir l'appel même en cas d'exception.
         """
-        from .utils import secure_zeroize
+        # Tier 2 finding 21 (resolved as Option A, v3.2.1): the
+        # previous code called secure_zeroize(bytearray(self.k_master))
+        # -- which zeroizes a COPY, not the original bytes object
+        # (Python bytes are immutable; you cannot zeroize in place).
+        # The copy was discarded immediately, so the call did nothing
+        # useful and gave a false sense of security. Removed. The
+        # original bytes object is now simply dereferenced (self.k_master
+        # = b""), so GC can reclaim the memory -- but it is NOT
+        # zeroized. A real fix requires storing k_master/k_stream as
+        # ctypes.create_string_buffer from derivation, which is a
+        # multi-file refactor (v3.2.1 task, see the docstring above and
+        # docs/audit_v3.2.0.md finding 21).
         if self.k_master:
-            _buf = bytearray(self.k_master)
-            secure_zeroize(_buf)
             self.k_master = b""
         if self.k_stream:
-            _buf = bytearray(self.k_stream)
-            secure_zeroize(_buf)
             self.k_stream = b""
         if self.round_keys:
             for i in range(len(self.round_keys)):
