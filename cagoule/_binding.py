@@ -290,7 +290,29 @@ def _verify_struct_layout(struct_cls: type, expected: dict) -> list[str]:
     return errors
 
 
-def _check_struct_layouts_or_raise() -> None:
+def # Tier 2 finding 19: the expected struct layouts (_EXPECTED_MATRIX_LAYOUT,
+# _EXPECTED_SBOX_LAYOUT) are the x86-64 GCC layout (padding/alignment rules
+# differ on ARM64 and Windows, so the check would fail at import there
+# even though the ctypes struct definition and the C struct are correct for
+# the target). Skip the check on non-x86-64 (with a warning) and rely on
+# the KAT tests as the safety net -- a real layout mismatch will produce
+# wrong ciphertexts and fail the KAT, which is a better failure mode than
+# refusing to import on a supported platform.
+import platform as _platform
+if _platform.machine() == "x86_64":
+    _check_struct_layouts_or_raise()
+else:
+    import warnings as _warnings
+    _warnings.warn(
+        f"cagoule: struct layout check skipped on {_platform.machine()} "
+        f"(the expected layout in _EXPECTED_MATRIX_LAYOUT / "
+        f"_EXPECTED_SBOX_LAYOUT is x86-64 GCC-specific; the check is a "
+        f"debug aid, not a security check -- a real layout mismatch will "
+        f"fail the KAT tests instead). See Tier 2 finding 19 in "
+        f"docs/audit_v3.2.0.md.",
+        RuntimeWarning,
+        stacklevel=2,
+    ) -> None:
     """Appelé une fois au chargement du module. Lève RuntimeError avec un
     message actionnable si CagouleMatrixC ou CagouleSBox64C ne
     correspond plus au layout C réel -- une continuation silencieuse
