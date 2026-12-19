@@ -144,11 +144,31 @@ class TestEndToEndAVX2:
             warnings.simplefilter("ignore")
             from cagoule._binding import get_backend_info_v230
         info = get_backend_info_v230()
-        # Sur une machine AVX2 avec libcagoule.so v2.4.0
-        assert info["matrix_backend"] in ("avx2", "scalar", "python")
-        assert info["sbox_backend"] in ("avx2", "scalar", "python")
-        # Au moins l'un des deux doit être actif en C
-        assert info["omega_backend"] in ("C", "python")
+        # Tier 2 finding 33: was `in ("avx2", "scalar", "python")` --
+        # tautological (the function by definition returns one of these,
+        # so the assertion is always true if the function returns a valid
+        # value). The docstring says "verify AVX2 backends are active" --
+        # the assertion should check the ACTUAL expected backend for this
+        # machine, not membership in the set of all possible return values.
+        # On x86-64 with AVX2 (which this test file is for), matrix_backend
+        # and sbox_backend should be "avx2"; on other machines, the test
+        # should skip (not silently pass).
+        import platform
+        if platform.machine() == "x86_64":
+            assert info["matrix_backend"] == "avx2", (
+                f"expected avx2 matrix backend on x86-64, "
+                f"got {info['matrix_backend']!r}"
+            )
+            assert info["sbox_backend"] == "avx2", (
+                f"expected avx2 sbox backend on x86-64, "
+                f"got {info['sbox_backend']!r}"
+            )
+        else:
+            pytest.skip(f"AVX2 test on non-x86_64 ({platform.machine()})")
+        # omega_backend is C on both x86-64 and ARM (AVX2 doesn't affect omega)
+        assert info["omega_backend"] == "C", (
+            f"expected C omega backend, got {info['omega_backend']!r}"
+        )
 
     def test_encrypt_deterministic_same_params(self, fast_params):
         """Deux encryptions avec le même nonce (mock) → même ciphertext."""
