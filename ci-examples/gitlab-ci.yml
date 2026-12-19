@@ -26,5 +26,11 @@ encrypt-artifact:
       - dist/release.tar.gz.cagoule
   rules:
     - if: $CI_COMMIT_TAG
-  variables:
-    CAGOULE_ARTIFACT_PASSWORD: $CAGOULE_ARTIFACT_PASSWORD  # set as a masked CI/CD variable in project settings, not committed here
+  # Tier 2 finding 43: the variables: block was a no-op --
+  # `CAGOULE_ARTIFACT_PASSWORD: $CAGOULE_ARTIFACT_PASSWORD` sets the
+  # variable to its own value (the project-level masked CI/CD variable
+  # of the same name, re-expanded). The variable is already available
+  # to the job from the project settings; the redundant block only
+  # increased the chance of the value being logged. Removed.
+  # (Set CAGOULE_ARTIFACT_PASSWORD as a masked CI/CD variable in
+  # project settings, not committed here.)
