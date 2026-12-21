@@ -148,7 +148,7 @@ in these 99 unknowns (98 key-derived unknowns plus the working prime p, which is
 (matrix) and the S-box's own degree (per Item 1's finding, ~1 within
 either algebraic structure alone, ill-defined precisely across both —
 see that document §2b). With round keys cycling every 64 blocks, an
-attacker gets to accumulate equations against the *same* 98 unknowns from
+attacker gets to accumulate equations against the *same* 99 unknowns from
 every block sharing a round-key-cycle position, across an entire large
 ciphertext — a 1 MB message gives roughly 128 blocks per cycle position,
 16 equations each, ~2,000 equations against a fixed unknown set that's
