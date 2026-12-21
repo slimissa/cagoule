@@ -104,10 +104,14 @@ drop into the paper:
 > commutativity of multiplication in $\mathbb{Z}/p\mathbb{Z}$. $\blacksquare$
 
 Genuinely a two-line proof, as flagged. The paper's job is connecting
-this to *why it matters* (§3 of the proof-attempt document already does
-this — no round function with this property, composed with only one
-round of otherwise-linear diffusion, admits a PRF-security reduction to
-any standard assumption), not making the proof itself harder than it is.
+this to *why it matters* (§2b of the proof-attempt document already does
+this — the composition of multiplication-mod-p with XOR is ill-defined
+across the two algebraic structures, which is what blocks a PRF-security
+reduction to any standard assumption; §3 of that document is the
+conclusion, not the argument), not making the proof itself harder than
+it is. (Tier 2 finding 39: the previous version cited §3 of the
+proof-attempt document, which is the conclusion section; the actual
+argument is in §2b.)
 
 ## Performance section — blocked, and here's exactly why
 
