@@ -84,16 +84,36 @@ sample is not evidence of absence.
 
 ## 3. Why one round changes what these two findings mean — `[Confirmed, analytical]`
 
+**Correction (Tier 2 finding 36):** the previous version of this section
+claimed the multiplicative homomorphism from §1 "is present in the
+ciphertext directly, filtered only by one MDS matrix multiplication and
+one round-key addition". That is **wrong** — the homomorphism is a
+property of the raw round function `f(x, rk) = x·rk mod P32_PRIME`, but
+the **full S-box** is a 2-round Feistel that combines `f` with **XOR**
+(`L1 XOR f(R0, rk0)`). XOR is linear over `GF(2)^32`, a different
+algebraic structure than `Z/P32_PRIME·Z`. The Feistel XOR step **destroys**
+the multiplicative homomorphism — it does not survive to the full S-box
+output, let alone to the ciphertext. The correct argument is in
+`item1_indcpa_proof_attempt_v1.md` §2b: the composition of
+multiplication-mod-p with XOR is a known weak pattern precisely because
+it is *hard to control algebraically in either direction* (degree is
+ill-defined across the two structures once composed). That — not a
+surviving homomorphism — is what the proof-attempt could not derive a
+reduction from.
+
 §1 and §2 describe the S-box in isolation. The full per-block pipeline
 (§0 of the proof-attempt document) is `Z-mask → matrix → S-box → round-key
 add`, once. In a multi-round cipher, a single-round structural weakness
-like §1 gets diffused and re-mixed by subsequent rounds specifically to
-prevent it from surviving to the ciphertext in a usable form — that's
-what rounds are *for*. Here there are no subsequent rounds. Whatever
-structure §1 contributes is present in the ciphertext directly, filtered
-only by one MDS matrix multiplication and one round-key addition, both
-linear operations that don't destroy the multiplicative relation, they
-just relocate it.
+gets diffused and re-mixed by subsequent rounds — that is what rounds
+are *for*. Here there are no subsequent rounds. The relevant structural
+fact is §1 (the round function `f` has a free algebraic relation) plus
+the fact that the Feistel XOR does **not** remove it cleanly (it mixes
+structures rather than diffusing the relation) — as `item1` §2b
+explains, this composition is hard to control algebraically. The result
+is not "a homomorphism that survives to the ciphertext"; it is "the
+single-round, ill-defined-across-structures composition gives the proof
+attempt no reduction target". See `item1_indcpa_proof_attempt_v1.md`
+§2b for the precise statement.
 
 ## 4. Equation-system / Gröbner-basis attack surface — `[Guess, structural estimate only]`
 
