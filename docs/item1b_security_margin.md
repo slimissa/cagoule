@@ -33,8 +33,19 @@ the source of the claim.
 
 This is the single most important number in this document, and it's not
 really a "probability" in the differential-cryptanalysis sense — it's a
-free algebraic relation. A real S-box has no such relation for *any*
-metric, additive or multiplicative, by design. This one has one for free,
+free algebraic relation. A well-designed S-box is built so that no
+*exploitable* algebraic relation survives to the output in a way that
+helps a distinguisher. This is weaker than "no relation whatsoever": many
+real S-boxes do have underlying algebraic structure (the AES S-box is a
+multiplicative inverse over GF(2^8), which is why its algebraic
+properties are studied in detail). The design goal is that whatever
+structure exists is not *useful* to an attacker; the claim here is that
+CAGOULE's S-box round function `f(x, rk) = x·rk mod P32_PRIME` has a
+*free* multiplicative homomorphism under a metric no one would normally
+check, which is a strictly stronger (worse) property than the usual "no
+exploitable relation". (Tier 2 finding 37: the previous phrasing "a real
+S-box has no such relation for *any* metric" was too strong.) This one
+has one for free,
 under a metric no one would normally think to check, because the
 "S-box" is, underneath the Feistel wrapping, `x ↦ x·rk`: a keyed linear
 map of the multiplicative group, not a nonlinear substitution. This is
