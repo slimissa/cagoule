@@ -129,7 +129,8 @@ Per-key secret unknowns, counted from source, not from the roadmap:
 | S-box round keys (`rk0`, `rk1`) | 2 | `cagoule_sbox.h:38-39` |
 | CTR round keys | 64 | `cagoule_params.h:67` |
 | Z-domain offsets | 16 | `cagoule_params.h:68` |
-| **Total** | **98** | |
+| Prime `p` (or index into the 8-prime Mersenne pool) | 1 | `params.py` (HKDF-derived) |
+| **Total** | **99** | |
 
 One correction to how the proof-attempt document characterized the
 matrix: the matrix *acts* linearly on a block once its entries are fixed,
