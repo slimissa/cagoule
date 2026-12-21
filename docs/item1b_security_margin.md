@@ -144,7 +144,7 @@ specifically, even though the matrix's *action on a given block* is
 linear — these are different statements and are easy to conflate.
 
 Each encrypted CTR block yields 16 field-element equations (one per lane)
-in these 98 unknowns, degree bounded by the composition of degree-≤15
+in these 99 unknowns (98 key-derived unknowns plus the working prime p, which is one of 8 pool primes -- see the table above), degree bounded by the composition of degree-≤15
 (matrix) and the S-box's own degree (per Item 1's finding, ~1 within
 either algebraic structure alone, ill-defined precisely across both —
 see that document §2b). With round keys cycling every 64 blocks, an
