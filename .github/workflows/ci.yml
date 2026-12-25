@@ -2,7 +2,7 @@ name: CI Multi-Arch
 
 on:
   push:
-    branches: [main]
+    branches: [main, v3.2.0-recovery]
   pull_request:
     branches: [main]
   schedule:
