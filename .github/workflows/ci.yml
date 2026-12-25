@@ -59,7 +59,7 @@ jobs:
           cd cagoule/c
           for test in test_math test_matrix test_sbox test_cipher test_omega; do
             echo "  → $test"
-            qemu-aarch64 -L /usr/aarch64-linux-gnu ./$test || {
+            CAGOULE_SKIP_PERF=1 qemu-aarch64 -L /usr/aarch64-linux-gnu ./$test || {
               echo "✗ $test FAILED"
               exit 1
             }
