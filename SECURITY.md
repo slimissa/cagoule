@@ -80,7 +80,16 @@ These primitives are **not modified** and provide their standard security guaran
 
 - **Argon2id (production)**: `t=3, m=64MB, p=1` — OWASP-compliant, ~114ms on a single core
 - **Argon2id (multi-core)**: `t=3, m=64MB, p=4` — same security, ~51ms
-- **HKDF**: distinct domain labels per derived key material (`"CAGOULE_N"`, `"CAGOULE_DELTA"`, `"CAGOULE_ENC"`, `"CAGOULE_PRIME_SEL_V25"`, `"CAGOULE_Z_SHIFT_V25"`, `"CAGOULE_CTR_V30"`, `"CAGOULE_NODE_*"`)
+- **HKDF**: distinct domain labels per derived key material (`"CAGOULE_N"`, `"CAGOULE_DELTA"`, `"CAGOULE_ENC"`, `"CAGOULE_PRIME_SEL_V25"`, `"CAGOULE_Z_SHIFT_V25"`, `"CAGOULE_CTR_V31"`, `"CAGOULE_NODE_*"`)
+
+**Verification note (this pass):** the `p=1`/`p=4` figures above are historical
+reference-hardware numbers, not re-measured here. The sandbox used for this
+audit pass has a single vCPU (`nproc` = 1); `hash_secret_raw()` timed directly
+in that sandbox gives ~184ms (`p=1`) and ~188ms (`p=4`) — `p=4` does **not**
+get faster, because there is no second core for it to use. This is the same
+single-vCPU limitation §6.1 already documents for throughput figures; it does
+not change the Argon2id parameter choice or its security rationale, only
+which numbers you should expect to reproduce in this particular environment.
 
 ### 2.2 CAGOULE Algebraic Layer
 
@@ -95,10 +104,14 @@ These primitives are **not modified** and provide their standard security guaran
 
 **Important**: the algebraic layer has **not been formally analyzed or peer-reviewed**. Its security properties are claimed by design but not proven. See section 6.
 
-**Caveat on "ζ(2n)-derived round keys"**: `params.n` (the ζ argument selector)
-is drawn uniformly from `[4, 65539]`. In double-precision floating point,
-`ζ(2n)` rounds to exactly `1.0` for `n ≥ 27`, which is **~99.97% of the
-selectable range**. For those keys, the intended Riemann-zeta-derived seed
+**Caveat on "ζ(2n)-derived round keys"**: `params.n` (the ζ argument selector,
+internally `n_zeta`) is `(HKDF_u64(k_master, "CAGOULE_N", 2) % 65533) + 4`
+(`cagoule_params.c`, `cagoule_wasm.c`) — drawn uniformly from **`[4, 65536]`**,
+not `[4, 65539]`. In double-precision floating point, `ζ(2n)` rounds to
+exactly `1.0` for `n ≥ 27` — recomputed directly (`mpmath`, 50-digit
+precision) rather than restated from memory — which is **65510 of 65533
+values, ~99.96% of the selectable range** (not ~99.97%). For those keys, the
+intended Riemann-zeta-derived seed
 component (`ak_seed`) collapses to `0` for round-key indices ≥ 2, and key
 schedule uniqueness for those rounds falls back entirely to
 `salt + round-key-index` mixed via HKDF. This is not a break — HKDF with a
@@ -596,8 +609,17 @@ The following operations in `libcagoule.so` are implemented without data-depende
 | `mulmod_mersenne64x4` | Bitmask reduction, no `DIV`, no `if` on data | `cagoule_math_avx2.h` |
 | `addmod64x4` / `submod64x4` | Masked conditional subtract via `_mm256_cmpgt_epi64` + XOR flip | `cagoule_math_avx2.h` |
 | CTR keystream generation | Same primitives as CBC, no inter-block branches | `cagoule_ctr.c` |
-| Poly1305 tag comparison | `secrets.compare_digest()` in Python | `decipher.py`, `decipher_ctr.py` |
+| Poly1305 tag comparison (C) | `CRYPTO_memcmp` (OpenSSL constant-time compare) | `cagoule_api.c:569`, `cagoule_stream.c:398` — see §4.3b |
+| Poly1305 tag comparison (Python) | No bespoke comparison exists — grepped and confirmed absent; verification is delegated entirely to `cryptography`'s `ChaCha20Poly1305.decrypt()`, which is constant-time internally | `cipher.py`, `cipher_ctr.py` — see §4.3b |
 | `mulmod64` (scalar) | No branch on operands | `cagoule_math.c` |
+
+**Correction (this pass):** an earlier version of this table's Python row
+claimed a `secrets.compare_digest()` call in `decipher.py`/`decipher_ctr.py`.
+Grepped directly against source: no such call, and no `==` comparison on
+tag/MAC values, exists anywhere in the Python layer. That earlier claim
+contradicted §4.3b (added in a prior pass), which had already established
+the correct mechanism. §4.3b was right; this table's wording was stale and
+has been corrected to match it.
 
 Unsigned comparison in AVX2 is implemented via MSB flip (`XOR 0x8000000000000000`), since `_mm256_cmpgt_epi64` is signed-only:
 
@@ -733,13 +755,22 @@ ended up committed or left in the tree rather than covered by
 - **PKCS7 unpadding** (CBC only): Python-level byte inspection. Not a padding oracle in isolation, but do not expose error messages that distinguish "bad padding" from "bad tag". CTR mode has no padding, eliminating this concern.
 - **Python wrapper**: all Python-level code. Data-dependent timing at microsecond scale.
 - **`omega.py` (ζ computation)**: `mpmath` fallback is not constant-time. The C backend (`cagoule_omega_generate_round_keys` via OpenSSL HKDF) is deterministic and cache-friendly.
-- **Cycle-walking** in S-box: probability < 2^-54 for Mersenne primes. Statistically undetectable.
+- **Cycle-walking** in S-box: the data-dependent branch (`r4 >= p`) is taken
+  with probability **~k/2⁶⁴ ≈ 3.2e-18** for the smallest pool prime (`k=59`)
+  — not "< 2⁻⁵⁴" as a prior version of this line stated (2⁻⁵⁴ ≈ 5.5e-17,
+  roughly 17× looser than the figure the rest of this document, and the
+  source comment at `cagoule_sbox_avx2.h` (finding 15), actually use).
+  Corrected here to match §3.1, §5.2 and §7.1. Statistically undetectable
+  either way, but the two figures shouldn't disagree within the same file.
 
 ### 7.3 Valgrind status
 
 As of the v3.0.0 release, 12 C test binaries (including CTR) passed Valgrind with zero memory errors and zero leaks. Valgrind does not detect timing side-channels — it verifies memory safety only.
 
-**Note (this audit pass):** the test suite has since grown to 16 binaries — `test_params_kat`, `test_stream`, and `test_error_paths` were added or substantially extended in this pass (see §6.1a, §6.1b, and ARCHITECTURE.md's Test Coverage table for current per-binary assertion counts). Valgrind was not available in the environment used for this pass, so none of the new/extended binaries have been Valgrind-verified; they have been verified for functional correctness (all pass, 0 failures) but not for memory safety under Valgrind. Re-run `make valgrind` on a machine with Valgrind installed before treating the "zero errors" claim as covering the current 16-binary suite.
+**Note (this audit pass):** the test suite has since grown to **17** binaries
+(not 16, per a prior version of this note — recounted directly from the
+`tests:` Makefile target this pass, consistent with the Project Structure
+count inconsistency the audit's own finding 70 already flags) — `test_params_kat`, `test_stream`, `test_error_paths`, and `test_mersenne` were added or substantially extended in this pass (see §6.1a, §6.1b, and ARCHITECTURE.md's Test Coverage table for current per-binary assertion counts). Valgrind was not available in the environment used for this pass, so none of the new/extended binaries have been Valgrind-verified; they have been verified for functional correctness (all pass, 0 failures) but not for memory safety under Valgrind. Re-run `make valgrind` on a machine with Valgrind installed before treating the "zero errors" claim as covering the current 17-binary suite.
 
 ### 7.4 Fuzzing status
 
