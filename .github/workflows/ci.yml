@@ -4,7 +4,7 @@ on:
   push:
     branches: [master, v3.2.0-recovery]
   pull_request:
-    branches: [main]
+    branches: [master]
   schedule:
     - cron: '0 6 * * 1'
 
