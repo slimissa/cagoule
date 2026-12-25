@@ -316,7 +316,7 @@ that it licenses *scoping* a cryptanalysis campaign, not a result.
 
 `0x01`/`0x02` layout: `MAGIC(4) | VERSION(1) | SALT(32) | NONCE(12) | CT(n) | TAG(16)`.
 `0x03`'s retained layout (no nonce field): `MAGIC(4) | VERSION(1) | SALT(32) | CT(n) | TAG(16)`.
-AAD = `MAGIC ‖ VERSION ‖ SALT ‖ NONCE` for the live modes.
+AAD = `MAGIC ‖ VERSION ‖ SALT` for the live modes (the nonce is the AEAD nonce, not part of the AAD — see `SECURITY.md` §6.7).
 
 Compatibility: v3.0.0 → v3.0.1 **broke** CTR ciphertexts (the IV-derivation
 fix for CAGOULE-2026-001, §11). v3.0.1 → v3.1.0 is forward-compatible.
