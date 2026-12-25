@@ -47,9 +47,10 @@ jobs:
       - name: Cross-compile for ARM64
         run: |
           cd cagoule/c
-          CC=aarch64-linux-gnu-gcc make clean
           sed -i 's|HAS_AVX2 :=.*|HAS_AVX2 := no|' Makefile
           sed -i 's|HAS_ARGON2 :=.*|HAS_ARGON2 := yes|' Makefile
+          sed -i 's|CFLAGS += -march=native|# CFLAGS += -march=native|' Makefile
+          CC=aarch64-linux-gnu-gcc make clean
           CC=aarch64-linux-gnu-gcc make
       - name: Run scalar C tests under QEMU
         run: |
