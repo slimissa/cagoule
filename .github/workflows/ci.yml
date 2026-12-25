@@ -52,7 +52,7 @@ jobs:
           sed -i 's|CFLAGS += -march=native|# CFLAGS += -march=native|' Makefile
           CC=aarch64-linux-gnu-gcc make clean
           CC=aarch64-linux-gnu-gcc make
-          CC=aarch64-linux-gnu-gcc make test_math test_matrix test_sbox test_cipher test_omega
+          CC=aarch64-linux-gnu-gcc LDLIBS="-L/usr/lib/aarch64-linux-gnu -lm -lcrypto -largon2 -lssl -lcrypto" make test_math test_matrix test_sbox test_cipher test_omega
       - name: Run scalar C tests under QEMU
         run: |
           cd cagoule/c
