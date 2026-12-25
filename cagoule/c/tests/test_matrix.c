@@ -195,10 +195,12 @@ static void bench_matmul(void) {
     #else
         int under_debug = 0;
     #endif
-    if (!under_valgrind && !under_debug) {
+    if (!under_valgrind && !under_debug && !getenv("CAGOULE_SKIP_PERF")) {
         printf("  [v2.5.0 AVX2 target: ~80 ms forward, ~80 ms inverse]\n");
         CHECK(fwd_ms < 500.0, "forward matrix 65k blocs < 500ms");
         CHECK(inv_ms < 500.0, "inverse matrix 65k blocs < 500ms");
+    } else if (getenv("CAGOULE_SKIP_PERF")) {
+        printf("  (seuils de performance ignorés: CAGOULE_SKIP_PERF set — QEMU emulation ~2.6x slower)\n");
     } else if (under_debug) {
         printf("  (seuils de performance ignorés en mode debug)\n");
     }
