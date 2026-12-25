@@ -343,6 +343,7 @@ test_wasm_cross_validation: tests/test_wasm_cross_validation.c \
                             include/cagoule_math.h include/cagoule_matrix.h include/cagoule_sbox.h \
                             include/cagoule_ctr.h include/cagoule_omega.h
 	$(CC) -O2 -std=c99 -Wall -Wextra -D_POSIX_C_SOURCE=200809L -Iinclude -Iwasm \
+	    -mno-avx2 \
 	    tests/test_wasm_cross_validation.c \
 	    src/cagoule_math.c src/cagoule_matrix.c src/cagoule_sbox.c \
 	    src/cagoule_cipher.c src/cagoule_ctr.c \
