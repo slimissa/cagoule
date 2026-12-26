@@ -452,9 +452,11 @@ static void bench_1mb(void) {
     #else
         int under_debug = 0;
     #endif
-    if (!under_valgrind && !under_debug) {
+    if (!under_valgrind && !under_debug && !getenv("CAGOULE_SKIP_PERF")) {
         CHECK(enc_ms < 200.0, "encrypt 1 MB < 200 ms");
         CHECK(dec_ms < 200.0, "decrypt 1 MB < 200 ms");
+    } else if (getenv("CAGOULE_SKIP_PERF")) {
+        printf("  (seuils de performance ignorés: CAGOULE_SKIP_PERF set — QEMU emulation ~2.6x slower)\n");
     } else if (under_debug) {
         printf("  (seuils de performance ignorés en mode debug)\n");
     }
