@@ -2,6 +2,33 @@
 
 ---
 
+## v3.2.0 — CI: ARM64 QEMU validation — 2026-12-30
+
+The CI now cross-compiles for ARM64 and runs the C tests under `qemu-aarch64`.
+
+**NEON validated under QEMU.** Tier 1 findings 1/2 — the `mulmod64x2_neon`
+Barrett quotient and the `addmod64x2_neon` overflow check — are validated on
+ARM64 under QEMU: `test_matrix` passes its 50 correctness assertions (the 2
+perf failures were the x86_64-calibrated thresholds, now skipped under QEMU
+via `CAGOULE_SKIP_PERF`); `test_cipher`, `test_sbox`, `test_math`,
+`test_omega` pass. **Real ARM hardware is still pending** — the QEMU evidence
+is emulation, not silicon.
+
+**The ARM64 CI job is now blocking** (was `continue-on-error: true`). The
+Python tests are removed from the ARM64 job — Python runs on the x86_64 host
+and the ARM64 `libcagoule.so` cannot be loaded there; the Python-side logic
+is tested in the `test-x86_64` job.
+
+The CI also gained, along the way: `-mno-avx2` for `test_wasm_cross_validation`
+on x86_64 (`__AVX2__` defined by default on the runner's gcc);
+`qemu-user-binfmt` (Ubuntu 24.04 package rename); `HAS_ARGON2 := yes` and
+`-march=native` commented for the cross-compile; `CC`/`LDLIBS` as make
+command-line args (the Makefile's `CC = gcc` overrides env vars);
+`cagoule_matrix_neon.c` in `SRCS`; and `-L/usr/lib/aarch64-linux-gnu` for the
+ARM64 test-binary link.
+
+---
+
 ## v3.2.0 — KAT Vector Version Verification — 2026-08-31
 
 `cagoule/kat_vectors.json` and `tests/kat_omega_vectors.json` still carry
