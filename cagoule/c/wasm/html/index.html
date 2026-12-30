@@ -67,8 +67,15 @@ function ensureWorker() {
         if (e.data.type === 'benchmark-result') {
             statusEl.textContent = '';
             if (e.data.success) {
+                // Tier 3 finding 101: coerce to Number before .toFixed() — the
+                // sink is innerHTML, and the value comes from the worker's
+                // postMessage. Today it's a C double (number) → safe. If the
+                // worker ever sent a string like "123<script>", the old
+                // .toFixed() would throw TypeError (not XSS, but a broken
+                // render). Number() makes the sink safe regardless:
+                // Number("<script>") = NaN → "NaN". Not an XSS vector either way.
                 resultEl.innerHTML =
-                    '<span class="throughput">' + e.data.throughputMBps.toFixed(2) + ' MB/s</span>' +
+                    '<span class="throughput">' + Number(e.data.throughputMBps).toFixed(2) + ' MB/s</span>' +
                     '<div style="color:#555; font-size:0.9rem; margin-top:0.25rem;">' +
                     'mean of 5 runs, 1 MB payload, algebraic CTR layer only</div>';
             } else {

@@ -46,8 +46,12 @@ self.onmessage = async function (e) {
         // have their own benchmark path, scripts/bench_pinned.sh).
         const benchFn = Module.cwrap('cagoule_wasm_bench_1mb', 'number', []);
 
-        const throughputMBps = benchFn();
+        const throughputMBps = benchFn();  // number (C double via cwrap)
 
+        // Tier 3 finding 100: this is a JS number from cwrap('number').
+        // The index.html sink coerces to Number() before .toFixed() as
+        // defense-in-depth — see that file. This side is the producer;
+        // keeping the type as number (not a string) is the correct shape.
         self.postMessage({
             type: 'benchmark-result',
             throughputMBps: throughputMBps,
