@@ -2,6 +2,7 @@
 CORRECTIF v3.0.1 : le test de fallback Cauchy pour p < 16 a été corrigé pour forcer une collision, et le test de performance a été amélioré pour mesurer le temps de 65k blocs (~1 MB) et vérifier le ratio inv/fwd.
 """
 
+import os
 import warnings
 import time
 import pytest
@@ -178,9 +179,17 @@ class TestPerformance:
         print(f"  Inverse 65k blocs: {inv_ms:.1f} ms")
         print(f"  Ratio inv/fwd: {inv_ms/fwd_ms:.2f}×")
 
-        # Seuils de performance
-        assert fwd_ms < 1000, f"Forward trop lent: {fwd_ms:.0f}ms"
-        assert inv_ms < 1000, f"Inverse trop lent: {inv_ms:.0f}ms"
+        # Seuils de performance — Tier 3 finding 67: on shared/slow CI the
+        # 1000ms ceiling can flake. Raised to 5000ms and added the
+        # CAGOULE_SKIP_PERF env guard (mirrors the C-side test_matrix.c /
+        # test_cipher.c pattern — the ARM64 QEMU job sets that env).
+        if os.environ.get("CAGOULE_SKIP_PERF"):
+            print(f"  (perf thresholds skipped: CAGOULE_SKIP_PERF set — "
+                  f"fwd={fwd_ms:.0f}ms inv={inv_ms:.0f}ms)")
+        else:
+            assert fwd_ms < 5000, f"Forward trop lent: {fwd_ms:.0f}ms"
+            assert inv_ms < 5000, f"Inverse trop lent: {inv_ms:.0f}ms"
+        # Ratio check is always meaningful (not a perf threshold).
         assert inv_ms / fwd_ms < 2.0, f"Ratio inv/fwd trop élevé"
 
 

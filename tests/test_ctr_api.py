@@ -228,8 +228,11 @@ class TestSharedParamsKeystreamUniqueness:
         objet CagouleParams, car l'IV ne dépendait que de k_master.
       - Le correctif initial appliqué uniquement à encrypt_bulk_ctr cassait
         le côté decrypt (formule IV divergente entre encrypt et decrypt).
-      - Fix final : une formule IV unique partout, toujours salée par le
-        sel du header CGL1 (HKDF(k_master, b'CAGOULE_CTR_V31' + header_salt)).
+      - Fix final : une formule IV unique partout, liée au nonce du message
+        (offset 37 du header CGL1) : HKDF(k_master, b'CAGOULE_CTR_V31' + nonce, 8).
+        (Tier 3 finding 65: the comment previously said `header_salt` — that's
+        the Argon2id salt at offset 5-36, not the nonce. The formula uses the
+        nonce.)
 
     Ces tests vérifient à la fois la confidentialité (keystreams distincts)
     et la correction fonctionnelle (round-trip avec params partagé).
@@ -333,7 +336,7 @@ class TestSharedParamsKeystreamUniqueness:
         """
         Vérifie que le chemin mono-message (encrypt_ctr sans bulk) — celui que
         le rapport identifie comme jamais patché dans la tentative précédente —
-        utilise désormais aussi un IV salé par message, pas seulement le bulk.
+        utilise désormais aussi un IV lié au nonce du message, pas seulement le bulk.
         """
         from cagoule.params import CagouleParams
         params = CagouleParams.derive(PASSWORD, fast_mode=True)

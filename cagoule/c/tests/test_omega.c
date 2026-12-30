@@ -415,6 +415,13 @@ static void test_openssl(void)
  * ══════════════════════════════════════════════════════════════════════════ */
 static void test_kat(void)
 {
+    /* Tier 3 finding 60: the "KAT" here is a RUNTIME-DERIVED determinism
+     * check — call cagoule_omega_generate_round_keys twice with the same
+     * (N, SALT, P) and verify the keys match. There are NO hardcoded
+     * expected values, so there is nothing to "re-derive from a script":
+     * the check is inherently re-derivable — run the test. (The audit's
+     * premise about a "hardcoded KAT" here was wrong; the hardcoded
+     * KAT lives in test_ctr.c's Suite 8b, fixed as finding 55.) */
     section("§6. KAT — stabilité interne");
 
     uint64_t keys_a[4] = {0};
