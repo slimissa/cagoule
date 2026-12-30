@@ -661,10 +661,14 @@ version line — it has nothing to do with the retired wire-format byte `0x03`
 and does not produce `0x03` output.
 
 **Why does the README say "ARM64 experimental"?**
-Because NEON is compiled and cross-compiled but untested on real ARM
-hardware — findings 1 and 2 were both arithmetic bugs caught only by
-re-reading source against the AVX2 reference, not by a hardware test
-catching a wrong result.
+It no longer does — the "At a glance" table and §21 state **QEMU-validated**
+instead. NEON is compiled, cross-compiled, and now runs under `qemu-aarch64`
+in the ARM64 CI job: `test_matrix` passes its 50 correctness assertions
+(the 2 perf failures were the x86_64-calibrated thresholds, skipped under
+QEMU via `CAGOULE_SKIP_PERF`). Findings 1 and 2 — the `mulmod64x2_neon`
+Barrett quotient and the `addmod64x2_neon` overflow check — are what the
+QEMU run now covers. Real ARM hardware is still pending — the QEMU evidence
+is emulation, not silicon. The ARM64 CI job is now blocking.
 
 **Why is the Dockerfile unbuilt?**
 No `docker` binary was available in the development sandbox. `docker/README.md`
