@@ -3,6 +3,17 @@
  *
  * Valide que le champ VERSION du header CGL1 est correctement
  * identifié et que les erreurs sont remontées proprement.
+ *
+ * Tier 3 finding 57: this file has essentially no coverage — the
+ * assertions mostly check that constants equal their own values
+ * (`CAGOULE_CGL1_VERSION_CBC == 0x01`, `CAGOULE_N == 16`, ...), and
+ * the VERSION-dispatch check reads a `hdr` buffer that the same test
+ * just assigned. The real CGL1 parsing coverage lives in
+ * `test_ctr_api.py` (Python-side dispatch via `decrypt_ctr`) and
+ * `test_cross_language_kat.py` (C ↔ Python round-trip). This file is
+ * kept as a minimal compile-time constant check. Adding real
+ * VERSION-dispatch coverage here is deferred — see the Tier 3 sweep
+ * list.
  */
 
 #include <stdio.h>

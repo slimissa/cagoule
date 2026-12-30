@@ -110,6 +110,15 @@ def test_python_encrypt_c_decrypt_many_salts(c_backend_available):
     derived keys/primes, not just one lucky case."""
     from cagoule._binding import c_decrypt_v3
 
+    # Tier 3 finding 66: each iteration runs a full Argon2id derivation
+    # (encrypt_ctr derives params from scratch when params=None). 10
+    # iterations × ~114ms = ~1.1s of pure KDF cost in this one test.
+    # The test deliberately exercises the "different salt per message"
+    # path (each call generates a fresh os.urandom(32) salt), so it
+    # cannot use a shared CagouleParams — the salt-per-message is the
+    # point. If the runtime becomes a problem, reduce the range(10) or
+    # mark the test slow. For now, ~1.1s is acceptable for a
+    # cross-language KAT.
     password = b"many_salts_test_password"
     for i in range(10):
         message = f"message number {i} in the salt sweep".encode()

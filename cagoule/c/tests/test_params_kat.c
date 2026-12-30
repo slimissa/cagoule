@@ -10,6 +10,10 @@
  * The expected values below were cross-checked directly against the
  * Python reference (CagouleParams.derive, params.py) for the exact
  * same (password, salt) pair, with fast_mode=False so the Argon2id
+ * (reproduce: `python3 -c "from cagoule.params import CagouleParams;
+ *   import sys; p = CagouleParams.derive(b'CAGOULE_KAT_TEST_PASSWORD',
+ *   bytes(range(32)), fast_mode=False); print(hex(p.p), p.k_mersenne)"`
+ * — should print p = 0xffffffffffffff... = 18446744073709551521, k = 95)
  * parameters match cagoule_kdf.c's CAGOULE_ARGON2_TIME_COST=3 /
  * CAGOULE_ARGON2_MEM_COST_KB=65536 / CAGOULE_ARGON2_PARALLELISM=1
  * exactly (fast_mode=True uses cheaper, non-matching parameters).

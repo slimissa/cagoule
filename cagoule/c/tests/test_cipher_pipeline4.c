@@ -132,8 +132,12 @@ static void test_guards(void) {
 }
 
 /* ── Test 3 : Parité 10 000 messages aléatoires ─────────────────────── */
+/* Tier 3 finding 56: despite the name, this is NOT AVX2-vs-scalar parity —
+ * it calls cagoule_cbc_encrypt twice with the same input and checks that
+ * the ciphertext is deterministic + round-trips. AVX2-vs-scalar parity is
+ * tested in test_matrix_avx2.c (matrix) and test_sbox_avx2.c (S-box). */
 static void test_parity_random(void) {
-    printf("\n[3] Parité 10 000 messages aleatoires (8..64 blocs)...\n");
+    printf("\n[3] Déterminisme + round-trip 10 000 messages (8..64 blocs)...\n");
     srand(0xCAFEBABE);
     int n_ok = 0;
 

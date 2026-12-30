@@ -23,6 +23,14 @@
  * retired VERSION 0x03, not the production VERSION 0x02 path (which
  * wraps this same layer in AEAD). See cagoule_wasm.c's header comment
  * for the full scope discussion.
+ *
+ * Tier 3 finding 62: this test does NOT validate the WASM KDF —
+ * cagoule_wasm_encrypt() takes k_master as a parameter (derived in JS
+ * by argon2-wasm or a fixed test key); there is no KDF in the WASM
+ * path to validate. The cagoule_params_derive() call on the native
+ * side is the *reference* derivation, not something the WASM side
+ * replicates. A separate KAT for the JS-side argon2-wasm derivation
+ * would live in the JS/demo layer, not here.
  */
 
 #include <stdio.h>

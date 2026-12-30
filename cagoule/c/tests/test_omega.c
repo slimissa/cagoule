@@ -551,7 +551,13 @@ static void test_thread_safety(void)
         }
     }
     ASSERT(all_distinct, "thread_safety: threads avec sels différents donnent clés différentes");
-    
+
+    /* Tier 3 finding 59: this test checks "no crash + distinct outputs
+     * across threads with different salts" — it does NOT compare a
+     * thread's output against a single-threaded reference computation
+     * for the same salt. The determinism-vs-reference check lives in
+     * §6 (test_kat). Adding it here would catch a data race that
+     * produces the same wrong answer in all threads — deferred. */
     printf("  %d threads parallèles: OK\n", NUM_THREADS);
 }
 #else
