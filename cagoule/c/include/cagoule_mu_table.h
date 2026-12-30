@@ -42,6 +42,12 @@
 
 /* Index identique à CAGOULE_MERSENNE_P[] / CAGOULE_MERSENNE_K[] —
  * cagoule_math.c : k = {59, 83, 95, 179, 189, 257, 279, 323}. */
+/* Note: `static const` in a header means each translation unit that
+ * includes this file gets its own copy. For a 64-byte table this is fine
+ * (each TU pays 64 bytes of static storage). If the table ever grows
+ * significantly, move to a single TU with `extern const` + a `.c`
+ * definition — see the file-header comment above for the full
+ * justification. */
 static const uint64_t CAGOULE_MU_ALPHA0[CAGOULE_MERSENNE_POOL_SIZE] = {
     0ULL,                     /* idx=0 k=59   in_fp2=True  (t_generator.a=0) */
     0ULL,                     /* idx=1 k=83   in_fp2=True  (t_generator.a=0) */

@@ -208,6 +208,12 @@ void cagoule_key_handle_free(CagouleKeyHandle* handle);
  * unprivileged process on some kernel configurations. A failure here
  * does NOT mean the handle is unusable -- encryption/decryption still
  * works without the lock, just without the swap-protection guarantee.
+ *
+ * NOTE on errno: the function returns CAGOULE_API_ERR_MLOCK, not errno.
+ * The errno from the failing mlock() is preserved on the simple handle-
+ * lock path but may be overwritten by the cleanup munlock() in the
+ * matrix-lock path — callers who need the exact errno should save it
+ * immediately after the call, or call mlock() directly.
  * Callers that treat mlock() failure as fatal should decide that policy
  * themselves; this function reports the failure, it doesn't judge it.
  *
@@ -236,7 +242,10 @@ int cagoule_key_handle_unlock(CagouleKeyHandle* handle);
  * cagoule_decrypt_with_handle() heap-allocates and cleanses is instead
  * stack-allocated here, avoiding a heap allocation of ANY
  * cryptographically sensitive intermediate value, not just the final
- * plaintext. Larger messages fall back to the same heap-allocate-and-
+ * plaintext. The stack buffer is zeroized after use (same discipline as
+ * the heap path's OPENSSL_cleanse — the caller-visible `out` is the only
+ * buffer that survives the call). Larger messages fall back to the same
+ * heap-allocate-and-
  * cleanse behavior as cagoule_decrypt_with_handle(), for the same reason
  * that function does it that way: unbounded stack allocation for
  * arbitrary-sized input is its own risk (stack overflow), not a smaller

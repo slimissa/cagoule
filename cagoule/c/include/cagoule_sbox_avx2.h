@@ -47,6 +47,11 @@
 #include "cagoule_sbox.h"   /* CagouleSBox64, CAGOULE_P32_PRIME */
 
 /* ── Constantes ──────────────────────────────────────────────────────── */
+/* These macros are #undef'd at the bottom of the file — they're redefined
+ * on each include. That's safe (each TU includes this file fresh) and
+ * avoids macro leakage across translation units. CAGOULE_P32_PRIME from
+ * cagoule_sbox.h is the authoritative source; the macro here is just a
+ * convenient local alias. */
 #define _P32     4294967291ULL          /* CAGOULE_P32_PRIME = 2^32 - 5  */
 #define _P32_VEC (_mm256_set1_epi64x((int64_t)_P32))
 #define _MASK32  (_mm256_set1_epi64x((int64_t)0xFFFFFFFFULL))

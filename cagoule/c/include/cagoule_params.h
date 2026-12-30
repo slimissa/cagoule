@@ -80,7 +80,7 @@ typedef struct {
     uint64_t       round_keys[CAGOULE_NUM_ROUND_KEYS];
     uint64_t       z_offset[CAGOULE_Z_OFFSET_N];
     uint8_t        k_stream[CAGOULE_K_STREAM_LEN];
-    uint8_t        poly_key[CAGOULE_POLY_KEY_LEN];
+    uint8_t        poly_key[CAGOULE_POLY_KEY_LEN];  /* UNUSED -- retained for struct compatibility; see the CORRECTIF C2 comment at the top of this file. The active Poly1305 key is derived per-message via derive_poly_key(k_master, msg_salt) in cagoule_api.c. */
 } CagouleDerivedParams;
 
 /**

@@ -110,7 +110,10 @@ static inline uint64_t reduce128_mersenne(__uint128_t acc, uint64_t p, uint64_t 
 }
 
 /* Generic lazy reduction for non-Mersenne primes.
- * Uses Barrett-like: acc % p via __uint128_t division (one DIV, slow). */
+ * NOT Barrett reduction — uses the `%` operator on __uint128_t (a division
+ * instruction, slow). Test-only fallback: production always uses Mersenne
+ * primes (reduce128_mersenne). The earlier "Barrett-like" wording was
+ * misleading — this is a plain division. */
 static inline uint64_t reduce128_generic(__uint128_t acc, uint64_t p) {
     return (uint64_t)(acc % p);
 }
