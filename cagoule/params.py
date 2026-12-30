@@ -364,6 +364,17 @@ class CagouleParams:
 
     @classmethod
     def _reconstruct(cls, salt, k_master, n, p, mu, fast_mode=False):
+        """
+        DEAD CODE (Tier 3 finding 51) — no callers in the current codebase.
+
+        This classmethod was the pickle reconstruction helper for
+        CagouleParams (called via __reduce__). Since the v3.0.1 pickle ban
+        (__reduce__ raises TypeError unconditionally — see the comment
+        above), it is unreachable. Retained as a reference implementation
+        of how to rebuild params from (salt, k_master, ...) in case a
+        future feature needs it; the H2 delta-formula alignment comment
+        below is preserved for that reason.
+        """
         params           = cls()
         params.salt      = salt
         params.k_master  = k_master

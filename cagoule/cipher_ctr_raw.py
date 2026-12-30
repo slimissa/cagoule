@@ -191,6 +191,15 @@ def _build_aad_v3(salt: bytes) -> bytes:
     return MAGIC + VERSION_CTR_RAW + salt
 
 
+# ──────────────────────────────────────────────────────────────────────
+# UNREACHABLE CODE BELOW (Tier 3 finding 52)
+#
+# The functions below are kept as historical reference to the retired
+# VERSION 0x03 implementation. `_check_experimental_gate()` raises
+# Version0x03RetiredError unconditionally (v3.2.0 retirement) — no
+# code path reaches the body of encrypt_ctr_raw() / decrypt_ctr_raw()
+# / _ctr_encrypt() / _derive_poly_key() etc.
+# ──────────────────────────────────────────────────────────────────────
 def encrypt_ctr_raw(message: bytes, password: bytes,
                      params: Optional[CagouleParams] = None,
                      fast_mode: bool = False,
@@ -198,9 +207,12 @@ def encrypt_ctr_raw(message: bytes, password: bytes,
     """
     Chiffrement CTR CAGOULE — VERSION 0x03, EXPÉRIMENTAL (sans ChaCha20).
 
+    UNREACHABLE — `_check_experimental_gate()` raises
+    Version0x03RetiredError unconditionally; the body below is dead code.
+
     Voir l'avertissement de sécurité en tête de module. Requiert
     allow_experimental=True ET CAGOULE_EXPERIMENTAL_NO_AEAD=1 dans
-    l'environnement.
+    l'environnement (historique — le gate lève désormais inconditionnellement).
 
     Retourne un ciphertext CGL1 v0x03 :
       MAGIC(4) | VERSION=0x03(1) | SALT(32) | CT(n) | TAG(16)

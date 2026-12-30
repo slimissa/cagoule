@@ -3,7 +3,11 @@ cipher_ctr.py — Chiffrement CTR CAGOULE v3.1.0
 
 Pipeline CTR :
   1. Dériver CagouleParams depuis (password, salt=os.urandom(32))
-  2. IV = HKDF(k_master, b'CAGOULE_CTR_V31', 8) — 8 octets, unique par session
+  2. IV = HKDF(k_master, b'CAGOULE_CTR_V31' + nonce, 8) — 8 octets, unique
+     par message. (CORRECTIF v3.0.1 / CAGOULE-2026-001 : sans le nonce, un
+     k_master partagé donnait le même IV à tous les messages → two-time-pad.
+     La formule pré-fix, HKDF(k_master, b'CAGOULE_CTR_V31', 8), est décrite
+     ici pour mémoire.)
   3. Appel cagoule_ctr_encrypt (C-layer) ou fallback Python
   4. Chiffrement AEAD ChaCha20-Poly1305 du ciphertext CTR
   5. Retour format CGL1 v0x02

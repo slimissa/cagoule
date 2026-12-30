@@ -52,9 +52,11 @@ from ._binding import (
     bytes_to_c_uint8,
 )
 
-# Import paresseux du flag de disponibilité -- _binding.py le définit
-# uniquement dans la branche `if CAGOULE_C_AVAILABLE:` ; absent (pas
-# juste False) si le backend C n'est pas chargé du tout.
+# Import du flag de disponibilité. Tier 3 finding 53: `_binding.py`
+# always defines `_HAS_STREAM_API` (as of the audit — it has its own
+# internal try/except that sets it to False if the C backend can't be
+# loaded). The try/except below is therefore defensive — kept in case
+# `_binding.py`'s structure ever changes, but not currently reachable.
 try:
     from ._binding import _HAS_STREAM_API
 except ImportError:

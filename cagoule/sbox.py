@@ -118,10 +118,22 @@ def _compute_fallback_params(p: int) -> tuple[int, int]:
     else:
         pm1 = p - 1
         d = 3
-        while d < min(pm1, 100):
+        # Tier 3 finding 50: the loop is bounded at 100 — for a prime p
+        # where p-1 is divisible by every odd number in {3, 5, 7, ..., 99},
+        # the loop would exit without finding a coprime d, and pow(d, -1,
+        # pm1) would raise ValueError. The chance is astronomically small
+        # for a prime p (the smallest such p would have p-1 divisible by
+        # ~25 small odd primes), but it's not zero. Raised the bound to
+        # 10000 and added an explicit error for the still-theoretical case.
+        while d < min(pm1, 10000):
             if math.gcd(d, pm1) == 1:
                 break
             d += 2
+        if math.gcd(d, pm1) != 1:
+            raise ValueError(
+                f"_compute_fallback_params: no d ∈ {{3, 5, ..., 9999}} "
+                f"coprime to p-1={pm1} (p={p}) — Tier 3 finding 50 edge case"
+            )
         # Utiliser pow avec module pour l'inverse modulaire
         d_inv = pow(d, -1, pm1)
     _FALLBACK_CACHE[p] = (d, d_inv)
