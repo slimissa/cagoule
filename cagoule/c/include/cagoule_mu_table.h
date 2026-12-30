@@ -31,7 +31,10 @@
  * 8 primes — voir Makefile cible `test-params-kat`.
  *
  * ⚠️ Si le pool CAGOULE_MERSENNE_P change en v3.x+1, cette table DOIT
- * être régénérée (script : tools/gen_mu_table.py) — sinon dérivation
+ * être régénérée manuellement depuis mu.py::generate_mu — aucun script
+ * automatisé n'existe actuellement (le commentaire original référençait
+ * tools/gen_mu_table.py, qui n'a jamais été ajouté au dépôt). Le KAT
+ * croisé test_params_kat.c attrape toute divergence. Sinon, dérivation
  * silencieusement incorrecte pour le(s) nouveau(x) premier(s).
  */
 #ifndef CAGOULE_MU_TABLE_H

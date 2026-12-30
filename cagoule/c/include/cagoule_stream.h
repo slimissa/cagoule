@@ -65,20 +65,10 @@
 #define CAGOULE_STREAM_ERR_KDF       -5
 #define CAGOULE_STREAM_ERR_CRYPTO    -6
 #define CAGOULE_STREAM_ERR_ALLOC     -7
-/* CAGOULE_STREAM_ERR_GATE (-8) retiré (audit round 2) : jamais retourné
- * par aucun chemin de code. La "double gate" expérimentale (voir
- * cagoule_stream.c, "CORRECTIF v3.1.0 (Finding 3)") ne fait PAS échouer
- * l'appel quand allow_experimental=1 sans la variable d'environnement --
- * elle retombait silencieusement en mode sûr (experimental=0, AEAD 0x02)
- * à la place. NOTE v3.2.0 : le mode 0x03 est maintenant RETIRÉ, et
- * l'appel avec allow_experimental=1 n'a plus d'effet — le mode AEAD
- * 0x02 est toujours utilisé (voir SECURITY.md §6.6). Le comportement de
- * fallback décrit ci-dessus est historique. C'était un choix délibéré
- * et déjà correct à l'époque : "wire up" ce
- * code d'erreur aurait annulé le correctif Finding 3 en le remplaçant
- * par un échec strict. -8 n'est plus utilisé -- vérifié : aucune
- * référence externe (Python, tests) à ce code avant suppression.
- */
+/* CAGOULE_STREAM_ERR_GATE (-8) retired (audit round 2) — no code path
+ * returns it. The v3.2.0 retirement of VERSION 0x03 makes the
+ * experimental double-gate moot; -8 is kept undefined for source
+ * compatibility with any code switching on it (see SECURITY.md §6.6). */
 
 #define CAGOULE_STREAM_DEFAULT_CHUNK_SIZE (64 * 1024)  /* 64 KB */
 

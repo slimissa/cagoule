@@ -251,6 +251,12 @@ static inline __m256i mulmod_mersenne64x4(__m256i a, __m256i b,
     const __m256i one    = _mm256_set1_epi64x(1LL);
 
     /* ── R1 : produit 128-bit (prod_hi, prod_lo) ─────────────────── */
+    /* NOTE (Tier 3 finding 48): the R1 step below hand-inlines what
+     * _mul128x4 (above, line ~60) computes. The duplication is
+     * deliberate — the compiler may not inline _mul128x4 through its
+     * out-params as efficiently as locals, and R1 is on the critical
+     * path of every matrix multiply. If the 128-bit decomposition
+     * changes, both copies must be updated together. */
     __m256i a_lo = _mm256_and_si256(a, mask32);
     __m256i a_hi = _mm256_srli_epi64(a, 32);
     __m256i b_lo = _mm256_and_si256(b, mask32);
