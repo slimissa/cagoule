@@ -552,7 +552,7 @@ cagoule/                       # Python package (primary wrapper)
     ├── include/                     # public + internal headers, one per module
     ├── src/                         # math, matrix, sbox, cipher, ctr, omega, api, kdf, params, stream
     │   ├── cagoule_matrix_avx2.c / cagoule_sbox_avx2.c   # AVX2-specific (-mavx2, this file only)
-    │   └── cagoule_matrix_neon.c                         # ARM NEON (aarch64 only, untested on hardware)
+    │   └── cagoule_matrix_neon.c                         # ARM NEON (aarch64 only, QEMU-validated; real hardware pending)
     ├── tests/                       # 17 C test binaries, one file per
     ├── fuzz/                        # fuzz_cipher.c — libFuzzer harness
     ├── cli/                         # cagoule_cli.c — encrypt/decrypt/inspect/stream-encrypt
