@@ -595,12 +595,19 @@ ARCHITECTURE.md / SECURITY.md / CHANGELOG.md
 - The ζ(2n) round-key schedule collapses to `1.0` for `n ≥ 27` — about
   99.96% of the selectable range — at which point the schedule is
   effectively salt-and-index via HKDF, not ζ(2n)-derived (§6).
-- The ARM NEON backend is compiled and cross-compiled, but **not yet run on
-  physical ARM hardware** — the README badge accordingly says "ARM64
-  experimental" (findings 1/2's caveat: the NEON arithmetic bugs those
-  findings fixed were only caught by re-derivation against source, not by a
-  failing test on real hardware, because there is no real hardware in the
-  loop yet).
+- The ARM NEON backend is compiled, cross-compiled, and **QEMU-validated**
+  — the `test_matrix` / `test_cipher` / `test_sbox` / `test_math` /
+  `test_omega` C tests run under `qemu-aarch64` on the ARM64 CI job;
+  `test_matrix` passes its 50 correctness assertions (the 2 perf failures
+  were the x86_64-calibrated thresholds, now skipped under QEMU via
+  `CAGOULE_SKIP_PERF`). **Real ARM hardware is still pending** — the QEMU
+  evidence is emulation, not silicon. The ARM64 CI job is now **blocking**
+  (was `continue-on-error: true`), so a regression in the NEON path fails
+  the workflow. Findings 1/2's caveat — the NEON arithmetic bugs caught by
+  re-derivation against source — is what the QEMU run now covers. The
+  README badge no longer says "ARM64 experimental" (no badge in the
+  rewritten README); the "At a glance" table states the QEMU-validated
+  status.
 - The Dockerfile is **unbuilt** — no `docker` binary in the dev sandbox
   (finding 7's caveat; `docker/README.md` says so and gives the verification
   steps).
