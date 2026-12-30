@@ -727,5 +727,5 @@ platform.
 | Tier 4 cosmetic batch (31 findings) | After the Tier 3 sweep |
 | The ePrint paper | v3.2.0 judged production-ready (Tier 1+2 complete — now true); currently on hold regardless, pending a submission decision |
 | Poseidon-over-Mersenne ZK-friendly hash | The Verifiable AI Agent project's binding circuit needs it |
-| ARM64 NEON verification | Real ARM hardware becomes available |
+| ARM64 NEON validation on real hardware | Real ARM hardware becomes available (QEMU validation done; CI now blocking) |
 | Dockerfile verification | A musl host with Docker becomes available |
