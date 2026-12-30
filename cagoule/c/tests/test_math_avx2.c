@@ -62,7 +62,8 @@
         10441487724840939323ULL,   /* 64-bit premier > 2^63 */
         14927237621619697897ULL,   /* autre premier */
         18446744073709551557ULL,   /* plus grand premier < 2^64 */
-        9223372036854775837ULL,    /* 2^63 + 45 (premier) */
+        9223372036854775837ULL,    /* 2^63 + 29 (premier) — was mislabeled "+45";
+                                    * 9223372036854775837 - 2^63 = 29 */
     };
     #define N_PRIMES 4
 

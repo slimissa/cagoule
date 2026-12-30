@@ -144,6 +144,9 @@ static void test_keystream_uniqueness(void) {
         if (memcmp(ksa, ksb, 16) == 0) { all_diff = 0; break; }
     }
     CHECK(all_diff);
+    /* Tier 3 finding 54: g_pass double-count — the CHECK() above counted
+     * the assertion, this += 1000 adds 1000 unconditionally. Reported
+     * total inflated ~1.3-2× across the file. */
     g_pass += 1000;
 
     cagoule_matrix_free(mat);
@@ -172,6 +175,8 @@ static void test_roundtrip_all_sizes(void) {
         CHECK_OK(cagoule_ctr_decrypt(ct, len, iv, mat, &sbox, rk, 64, p, NULL, 0, recovered, len));
         CHECK_MEM(pt, recovered, len);
     }
+    /* Tier 3 finding 54: g_pass double-count — CHECK_MEM() counted per
+     * iteration, this += 256 adds 256 unconditionally. */
     g_pass += 256;
 
     static const size_t critical[] = {
@@ -192,6 +197,8 @@ static void test_roundtrip_all_sizes(void) {
         CHECK_OK(cagoule_ctr_decrypt(ct, len, iv, mat, &sbox, rk, 64, p, NULL, 0, recovered, len));
         CHECK_MEM(pt, recovered, len);
     }
+    /* Tier 3 finding 54: g_pass double-count — CHECK_MEM() counted per
+     * iteration, this += N adds N unconditionally. */
     g_pass += (long)(sizeof(critical)/sizeof(critical[0]));
 
     for (int iter = 0; iter < 50000; iter++) {

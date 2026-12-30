@@ -48,6 +48,10 @@ def fast_params():
     p.zeroize()
 
 
+# Tier 3 finding 68: small_prime, medium_prime, large_prime below are
+# unused in the current test suite (no test references them — grep
+# confirmed). Kept as available fixtures for future tests; not
+# referenced today.
 @pytest.fixture(scope="session")
 def small_prime():
     """Petit premier (257) pour tests bijectifs."""

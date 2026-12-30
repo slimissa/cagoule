@@ -182,11 +182,14 @@ static void test_round_keys(void)
         if (keys[i] >= P) { in_range = 0; break; }
     ASSERT(in_range, "toutes les clés dans [0, p)");
 
-    /* CORRIGÉ: tester toutes les 64 clés pour l'unicité */
-    int all_same = 1;
-    for (int i = 1; i < 64; i++)
-        if (keys[i] != keys[0]) { all_same = 0; break; }
-    ASSERT(!all_same, "les clés sont distinctes sur 64 éléments");
+    /* Tier 3 finding 58: the check was weak ("not all same" — could have
+     * 63 identical keys and still pass) while the message claimed "distinct".
+     * Strengthened to verify all 64 keys are pairwise distinct. */
+    int dup = 0;
+    for (int i = 0; i < 64; i++)
+        for (int j = i + 1; j < 64; j++)
+            if (keys[i] == keys[j]) dup++;
+    ASSERT(dup == 0, "les 64 clés sont toutes distinctes (pairwise)");
 
     /* Déterminisme */
     uint64_t keys2[64] = {0};

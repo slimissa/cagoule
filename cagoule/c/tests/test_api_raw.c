@@ -440,6 +440,11 @@ static void test_error_cases(void) {
  */
 static void test_all_mersenne_primes(void) {
     puts("  Suite 6 : round-trip via cagoule_derive_key, all 8 Mersenne primes");
+    /* Tier 3 finding 61: each iteration runs a full Argon2id derivation
+     * (the cagoule_derive_key path). The loop can try up to 500 times to
+     * cover all 8 primes — worst case ~50s. A lower-level path (deriving
+     * k_master once, then the prime-indexed nodes) would be faster, but
+     * this test is testing the opaque handle API as a black box. */
 
     uint8_t found_salt[CAGOULE_MERSENNE_POOL_SIZE][32];
     int found[CAGOULE_MERSENNE_POOL_SIZE] = {0};
